@@ -1,0 +1,32 @@
+name: hongguo-search
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: hongguo-search:local
+    container_name: hongguo-search
+    network_mode: host
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - hongguo-search-data:/app/data
+      - ./config.server.json:/app/config.json:ro
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  hongguo-search-data:

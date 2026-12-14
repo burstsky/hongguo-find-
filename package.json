@@ -1,0 +1,20 @@
+{
+  "name": "hongguo-search",
+  "version": "1.0.0",
+  "private": true,
+  "description": "红果短剧排行榜与短剧大全：每日快照、日增/名次变化，多季剧按全系列总集数统计",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "serve": "node --no-warnings server.js --no-crawl",
+    "test": "node --no-warnings --test",
+    "crawl:rank": "node --no-warnings server.js --once rank",
+    "crawl:category": "node --no-warnings server.js --once category",
+    "crawl:sitemap": "node --no-warnings server.js --once sitemap",
+    "speedtest": "node --no-warnings server.js --once speedtest"
+  },
+  "license": "UNLICENSED"
+}

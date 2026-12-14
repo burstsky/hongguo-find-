@@ -1,0 +1,163 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Store } = require('../src/db');
+const { Api } = require('../src/api');
+const { bjDay, dayAdd } = require('../src/util');
+
+const GROUP = '7674554522668108824';
+// 《满院亲戚全是上古大妖》1~9 季（集数取自红果官网详情页）
+const SEASONS = [
+  ['7673855639302442008', '满院亲戚全是上古大妖', 63],
+  ['7678338044344159256', '满院亲戚全是上古大妖第二季', 166],
+  ['7683364678067555390', '满院亲戚全是上古大妖第三季', 212],
+  ['7688558312157088793', '满院亲戚全是上古大妖第四季', 155],
+  ['7695704804978330649', '满院亲戚全是上古大妖第五季', 222],
+  ['7701567939715025944', '满院亲戚全是上古大妖第六季', 271],
+  ['7705413803088825369', '满院亲戚全是上古大妖第七季', 188],
+  ['7710164882192075801', '满院亲戚全是上古大妖第八季', 215],
+  ['7716102616635149374', '满院亲戚全是上古大妖第九季', 160]
+];
+const NOW = Date.now();
+const DAY_SEC = 86400;
+
+function detail(id, name, episodes, i, extra = {}) {
+  return {
+    id, name, episodes, groupId: GROUP, groupOfficial: 9, firstVisible: Math.floor(NOW / 1000) - (60 - i * 6) * DAY_SEC,
+    tags: ['奇幻', '年代'], cast: [], related: [], heat: 1000000 * (i + 1), favorites: 10000 * (i + 1), likes: 20000, rating: 9, ratingCount: 100,
+    ...extra
+  };
+}
+
+function seeded() {
+  const store = new Store(':memory:');
+  SEASONS.forEach(([id, name, eps], i) => {
+    store.upsertFromDetail(detail(id, name, eps, i), NOW);
+    store.recomputeGroup(store.groupKeyOfId(id), NOW);
+  });
+  return store;
+}
+
+function api(store) {
+  return new Api({
+    store,
+    crawler: { discoverGroup: async () => ({}), fetchDetail: async () => ({}), detailStats: {}, apiOffUntil: {} },
+    scheduler: { status: () => ({}) },
+    http: { status: () => ({}) },
+    config: { crawlEnabled: false, site: 'https://hongguoduanju.com' }
+  });
+}
+
+test('9 季合并：总集数 = 各季集数之和', () => {
+  const store = seeded();
+  const g = store.prep('SELECT * FROM groups WHERE gkey = @k').get({ k: `g:${GROUP}` });
+  assert.equal(g.title, '满院亲戚全是上古大妖');
+  assert.equal(g.seasons_found, 9);
+  assert.equal(g.seasons_official, 9);
+  assert.equal(g.total_episodes, 63 + 166 + 212 + 155 + 222 + 271 + 188 + 215 + 160);
+  assert.equal(g.total_episodes, 1652);
+  assert.equal(g.latest_id, '7716102616635149374');
+  assert.equal(g.latest_episodes, 160);
+  assert.equal(store.prep('SELECT COUNT(*) AS n FROM groups').get().n, 1);
+});
+
+test('先从榜单看到、后抓到详情的季会从单剧行并入系列', () => {
+  const store = new Store(':memory:');
+  SEASONS.slice(0, 8).forEach(([id, name, eps], i) => store.upsertFromDetail(detail(id, name, eps, i), NOW));
+  store.recomputeGroup(`g:${GROUP}`, NOW);
+  const [id, name] = SEASONS[8];
+  store.upsertFromList({ id, name, type: 'comic', episodes: 160, heat: 80480000, favorites: 474000, genres: ['年代'] }, { now: NOW });
+  store.recomputeGroup(store.groupKeyOfId(id), NOW);
+  assert.equal(store.prep('SELECT total_episodes AS t FROM groups WHERE gkey = @k').get({ k: `g:${GROUP}` }).t, 1492);
+  assert.ok(store.prep('SELECT 1 AS x FROM groups WHERE gkey = @k').get({ k: `s:${id}` }));
+
+  const oldKey = store.groupKeyOfId(id);
+  store.upsertFromDetail(detail(id, name, 160, 8), NOW);
+  const newKey = store.groupKeyOfId(id);
+  store.recomputeGroup(oldKey, NOW);
+  store.recomputeGroup(newKey, NOW);
+  assert.equal(newKey, `g:${GROUP}`);
+  assert.equal(store.prep('SELECT 1 AS x FROM groups WHERE gkey = @k').get({ k: `s:${id}` }), undefined);
+  const g = store.prep('SELECT * FROM groups WHERE gkey = @k').get({ k: `g:${GROUP}` });
+  assert.equal(g.total_episodes, 1652);
+  assert.equal(g.type, 'comic'); // 类型来自榜单
+});
+
+test('未上线、已下架的季不计入总集数', () => {
+  const store = seeded();
+  store.upsertFromDetail(detail('7717942927573388312', '满院亲戚全是上古大妖第十季', 120, 10, { firstVisible: Math.floor(NOW / 1000) + 10 * DAY_SEC }), NOW);
+  store.markOffline('7673855639302442008', NOW);
+  const g = store.recomputeGroup(`g:${GROUP}`, NOW);
+  assert.equal(g.total_episodes, 1652 - 63);
+  assert.equal(g.seasons_released, 8);
+  // 预约中的剧详情页 404 时不算下架
+  store.upsertFromList({ id: '7708627749404953624', name: '持械入宋：第十二季', reservation: true }, { now: NOW });
+  store.markOffline('7708627749404953624', NOW);
+  assert.equal(store.getSeries('7708627749404953624').offline, 0);
+  assert.equal(store.getSeries('7708627749404953624').upcoming, 1);
+});
+
+test('短剧大全：多季合并、搜季名、按总集数筛选', () => {
+  const store = seeded();
+  store.upsertFromDetail({ id: '7712756416481610777', name: '再婚关系', episodes: 69, firstVisible: Math.floor(NOW / 1000) - 3 * DAY_SEC, tags: ['爱情'], cast: ['姚慧'], related: [], heat: 64490000, favorites: 677000 }, NOW);
+  store.recomputeGroup('s:7712756416481610777', NOW);
+  const a = api(store);
+  let r = a.scan({});
+  assert.equal(r.total, 2);
+  assert.equal(r.items[0].title, '再婚关系'); // 热度最高
+  r = a.scan({ q: '第八季' });
+  assert.equal(r.total, 1);
+  assert.equal(r.items[0].title, '满院亲戚全是上古大妖');
+  assert.equal(r.items[0].totalEpisodes, 1652);
+  assert.equal(r.items[0].seasons.length, 9);
+  assert.deepEqual(r.items[0].seasons.map(s => s.label).slice(0, 3), ['第1季', '第2季', '第3季']);
+  assert.equal(a.scan({ multi: '1' }).total, 1);
+  assert.equal(a.scan({ multi: '0' }).items[0].title, '再婚关系');
+  assert.equal(a.scan({ episodes: '1001-' }).items[0].title, '满院亲戚全是上古大妖');
+  assert.equal(a.scan({ sort: 'episodes' }).items[0].totalEpisodes, 1652);
+  assert.equal(a.scan({ tag: '爱情' }).total, 1);
+  assert.equal(a.scan({ online: '4-7' }).items.map(i => i.title).join(), '再婚关系'); // 上线第 4 天
+  assert.equal(a.scan({ online: '8-14' }).items.map(i => i.title).join(), '满院亲戚全是上古大妖'); // 最新一季上线第 13 天
+});
+
+test('排行榜：名次升降、新进、回榜、跌出、日增与全系列集数', () => {
+  const store = seeded();
+  const today = bjDay(NOW);
+  const d0 = dayAdd(today, -2);
+  const d1 = dayAdd(today, -1);
+  const item = (id, rank, heat, favorites) => ({ id, rank, heat, favorites, metric: heat, metricText: `${heat}热度`, statusTags: [] });
+  const [s9, s8, s7, s6] = [SEASONS[8][0], SEASONS[7][0], SEASONS[6][0], SEASONS[5][0]];
+  store.saveRank('hot', 'all', d0, '', [item(s6, 1, 500, 10), item(s7, 2, 400, 10)], NOW);
+  store.saveRank('hot', 'all', d1, '', [item(s8, 1, 900, 100), item(s9, 2, 800, 200), item(s6, 3, 300, 30)], NOW);
+  store.saveRank('hot', 'all', today, '', [item(s9, 1, 1000, 260), item(s8, 2, 850, 120), item(s7, 3, 350, 20)], NOW);
+  const r = api(store).rank({ board: 'hot', kind: 'all' });
+  assert.equal(r.day, today);
+  assert.equal(r.prevDay, d1);
+  const [a, b, c] = r.items;
+  assert.equal(a.move, 'up');
+  assert.equal(a.moveBy, 1);
+  assert.equal(a.heatDelta, 200);
+  assert.equal(a.favDelta, 60);
+  assert.equal(a.daysOnBoard, 2);
+  assert.equal(b.move, 'down');
+  assert.equal(c.move, 'back'); // 第七季前天在榜、昨天不在
+  assert.deepEqual(r.dropped.map(d => d.id), [s6]);
+  assert.equal(r.counts.up, 1);
+  assert.equal(r.counts.down, 1);
+  assert.equal(r.counts.back, 1);
+  assert.equal(a.group.multi, true);
+  assert.equal(a.group.totalEpisodes, 1652);
+  assert.equal(a.group.seasonsOfficial, 9);
+  assert.match(r.summary, /1 部上升、1 部下降/);
+});
+
+test('系列详情接口返回分季明细', async () => {
+  const store = seeded();
+  const r = await api(store).series('7716102616635149374');
+  assert.equal(r.group.title, '满院亲戚全是上古大妖');
+  assert.equal(r.group.totalEpisodes, 1652);
+  assert.equal(r.group.complete, true);
+  assert.equal(r.group.seasons.length, 9);
+  assert.equal(r.group.seasons[8].label, '第9季');
+  assert.equal(r.series.episodes, 160);
+});

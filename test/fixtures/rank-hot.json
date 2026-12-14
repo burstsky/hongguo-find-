@@ -1,0 +1,122 @@
+{
+ "route": "rank_hot-drama/page",
+ "page": {
+  "rankKey": "hongguo",
+  "canonicalUrl": "https://hongguoduanju.com/rank/hot-drama",
+  "updatedText": "12月13日已更新·基于红果内观看/互动等综合热度排序",
+  "pageNum": 1,
+  "isCrawler": false,
+  "content": {
+   "isSuccess": true,
+   "rankList": [
+    {
+     "id": "7716780478744759358",
+     "seriesId": "7716780478744759358",
+     "rank": 1,
+     "title": "魔神人生：弃子问天第五季",
+     "cover": "",
+     "href": "/detail?series_id=7716780478744759358",
+     "playHref": "/player/7716780478744759358",
+     "rankType": "hot_play",
+     "reservationOnly": false,
+     "primaryMetricText": "7789万热度",
+     "heatText": "7789万热度",
+     "statusTags": [
+      "新剧"
+     ],
+     "scoreText": "9分",
+     "favoriteText": "44.5万收藏",
+     "likeText": "203.1万点赞",
+     "scoreCountText": "4894人评分",
+     "shareText": "8417分享",
+     "tags": [
+      "漫剧",
+      "玄幻",
+      "叶秋 · 明月"
+     ],
+     "description": "下界奇才叶秋于白鹿书院诗会俘获搅局的华光圣殿长老，更悟出至高",
+     "episodeVids": [
+      "v1_7329wwcOJVvyJZLo-iSUC9V6wNw",
+      "v1_5DrW7TEmW4SrLoNIuplGjyGkiUM"
+     ],
+     "episodeCount": 400,
+     "openEpisodeCount": 5,
+     "isPaid": false
+    },
+    {
+     "id": "7717144511784176702",
+     "seriesId": "7717144511784176702",
+     "rank": 2,
+     "title": "聚宝仙盆之杂灵根才是真BOSS第十八季",
+     "cover": "",
+     "href": "/detail?series_id=7717144511784176702",
+     "playHref": "/player/7717144511784176702",
+     "rankType": "hot_play",
+     "reservationOnly": false,
+     "primaryMetricText": "7326万热度",
+     "heatText": "7326万热度",
+     "statusTags": [
+      "新剧"
+     ],
+     "scoreText": "9分",
+     "favoriteText": "42.3万收藏",
+     "likeText": "82.5万点赞",
+     "scoreCountText": "2061人评分",
+     "shareText": "5861分享",
+     "tags": [
+      "漫剧",
+      "玄幻",
+      "贺平生 · 王敦"
+     ],
+     "description": "杂灵根弟子贺平生，凭一只聚宝盆从凡尘修到神界，买神舟遭城主府",
+     "episodeVids": [
+      "v1_qeljUfvQCqwzniPM8HAIHYaxoag",
+      "v1_2T0TV93Iokcxn8QixbdlzIVskhg"
+     ],
+     "episodeCount": 200,
+     "openEpisodeCount": 5,
+     "isPaid": false
+    },
+    {
+     "id": "7716102616635149374",
+     "seriesId": "7716102616635149374",
+     "rank": 3,
+     "title": "满院亲戚全是上古大妖第九季",
+     "cover": "",
+     "href": "/detail?series_id=7716102616635149374",
+     "playHref": "/player/7716102616635149374",
+     "rankType": "hot_play",
+     "reservationOnly": false,
+     "primaryMetricText": "7237万热度",
+     "heatText": "7237万热度",
+     "statusTags": [
+      "新剧"
+     ],
+     "scoreText": "9分",
+     "favoriteText": "57.4万收藏",
+     "likeText": "123.8万点赞",
+     "scoreCountText": "3752人评分",
+     "shareText": "1.1万分享",
+     "tags": [
+      "漫剧",
+      "年代",
+      "涂山瑶 · 霍云铮"
+     ],
+     "description": "省城南锣鼓巷五进别院聚居一众上古精怪。胡小凤抓住商机开办制衣",
+     "episodeVids": [
+      "v1_8uPhirzMFdcewCZk9N9knDRfJYI",
+      "v1_Z_lnGA_8Qe9_etuA6ykDj1XKRhE"
+     ],
+     "episodeCount": 160,
+     "openEpisodeCount": 5,
+     "isPaid": false
+    }
+   ],
+   "pagination": {
+    "pageNum": 1,
+    "totalPages": 5,
+    "nextUrl": "https://hongguoduanju.com/rank/hot-drama?page=2"
+   }
+  }
+ }
+}

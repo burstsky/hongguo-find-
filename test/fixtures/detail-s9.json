@@ -1,0 +1,155 @@
+{
+ "router": {
+  "loaderData": {
+   "detail_layout": null,
+   "detail_page": {
+    "categoryLinks": [
+     {
+      "name": "年代",
+      "href": "/category/real-drama/period"
+     }
+    ],
+    "seriesDetail": {
+     "episode_cnt": 160,
+     "accessible_episode_cnt": 8,
+     "pay_type": 0,
+     "series_id": "7716102616635149374",
+     "series_name": "满院亲戚全是上古大妖第九季",
+     "series_cover": "",
+     "series_intro": "省城南锣鼓巷五进别院聚居一众上古精怪。胡小凤抓住商机开办制衣坊，瞄准外宾招待会，",
+     "tags": [
+      "年代",
+      "奇幻脑洞",
+      "揭露阴谋",
+      "降妖除魔",
+      "大女主",
+      "乡村"
+     ],
+     "episode_right_text": "全160集",
+     "celebrities": [],
+     "series_episode_info": {
+      "episode_cnt": 160,
+      "episode_total_cnt": 160,
+      "series_status": 1
+     },
+     "vid_list": [
+      "v1_8uPhirzMFdcewCZk9N9knDRfJYI",
+      "v1_Z_lnGA_8Qe9_etuA6ykDj1XKRhE"
+     ],
+     "first_visible_time": "1796918645",
+     "season_info": {
+      "series_group_id": "7674554522668108824"
+     },
+     "record_number": "（番茄）微短剧备字（2026）第434886号"
+    },
+    "seriesSocialInfo": {
+     "rating": 9,
+     "series_like_count": "1238000",
+     "series_favorite_count": "574000",
+     "rating_count": "3752",
+     "rank_label": "红果热播榜第3名",
+     "hot_score_data": {
+      "score": 72372939,
+      "text": "7237万热度"
+     },
+     "reviews": {
+      "total_count": "798",
+      "reviews": []
+     }
+    },
+    "faqs": [
+     {
+      "question": "《满院亲戚全是上古大妖第九季》一共多少集？",
+      "answer": "当前共160集。"
+     },
+     {
+      "question": "《满院亲戚全是上古大妖第九季》一共多少季？",
+      "answer": "官网当前已上线9季。"
+     },
+     {
+      "question": "《满院亲戚全是上古大妖第九季》的原著小说叫什么？",
+      "answer": "原著小说叫《七零：小狐狸崽在线找爹》。"
+     },
+     {
+      "question": "《满院亲戚全是上古大妖第九季》最新一季什么时候上线？",
+      "answer": "预计12月31日上线。"
+     }
+    ],
+    "isSuccess": true
+   }
+  },
+  "errors": null
+ },
+ "recommendations": {
+  "isSuccess": true,
+  "relatedDramas": [
+   {
+    "series_id": "7673855639302442008",
+    "series_name": "满院亲戚全是上古大妖",
+    "series_cover": "",
+    "tags": [
+     "奇幻",
+     "奇幻爱情",
+     "先婚后爱"
+    ],
+    "episode_right_text": "共63集"
+   },
+   {
+    "series_id": "7678338044344159256",
+    "series_name": "满院亲戚全是上古大妖第二季",
+    "series_cover": "",
+    "tags": [
+     "志怪",
+     "民俗志怪",
+     "先婚后爱"
+    ],
+    "episode_right_text": "共166集"
+   },
+   {
+    "series_id": "7683364678067555390",
+    "series_name": "满院亲戚全是上古大妖第三季",
+    "series_cover": "",
+    "tags": [
+     "玄幻",
+     "奇幻脑洞",
+     "降妖除魔"
+    ],
+    "episode_right_text": "共212集"
+   },
+   {
+    "series_id": "7688558312157088793",
+    "series_name": "满院亲戚全是上古大妖第四季",
+    "series_cover": "",
+    "tags": [
+     "都市",
+     "都市玄幻",
+     "势力纷争"
+    ],
+    "episode_right_text": "共155集"
+   },
+   {
+    "series_id": "7695704804978330649",
+    "series_name": "满院亲戚全是上古大妖第五季",
+    "series_cover": "",
+    "tags": [
+     "玄幻",
+     "家庭温情",
+     "异能"
+    ],
+    "episode_right_text": "共222集"
+   },
+   {
+    "series_id": "7701567939715025944",
+    "series_name": "满院亲戚全是上古大妖第六季",
+    "series_cover": "",
+    "tags": [
+     "奇幻",
+     "奇幻脑洞",
+     "美食"
+    ],
+    "episode_right_text": "共272集"
+   }
+  ],
+  "hasMoreRelatedDramas": true
+ }
+}

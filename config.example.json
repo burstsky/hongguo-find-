@@ -1,0 +1,15 @@
+{
+  "port": 8686,
+  "host": "127.0.0.1",
+  "maxRequestsPerSecond": 200,
+  "startRequestsPerSecond": 10,
+  "minRequestsPerSecond": 1,
+  "adaptiveRate": true,
+  "maxConcurrency": 128,
+  "detailWorkers": 96,
+  "jobConcurrency": 6,
+  "rankIntervalMinutes": 120,
+  "categoryDailyAt": ["08:00", "20:00"],
+  "sitemapDailyAt": ["08:00", "20:00"],
+  "backfillEnabled": true
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>红果短剧大全 · 红果短剧情报站</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <header id="site-header"></header>
+  <main>
+    <h1>红果短剧大全</h1>
+    <p class="lead">搜索与筛选本站收录的全部红果短剧。<b>同一部剧的多季合并成一条</b>，集数按所有已上线季的总集数统计。</p>
+
+    <form class="search" id="search-form">
+      <input id="q" type="search" placeholder="搜剧名（会同时匹配各季名称），如：满院亲戚全是上古大妖" autocomplete="off">
+      <button class="btn primary" type="submit">搜索</button>
+    </form>
+
+    <div class="filter-panel">
+      <div class="filter-row"><span class="label">类型</span><div class="opts" data-key="type"></div></div>
+      <div class="filter-row"><span class="label">上线</span><div class="opts" data-key="online"></div></div>
+      <div class="filter-row"><span class="label">总集数</span><div class="opts" data-key="episodes"></div></div>
+      <div class="filter-row"><span class="label">季数</span><div class="opts" data-key="multi"></div></div>
+      <div class="filter-row"><span class="label">原著</span><div class="opts" data-key="novel"></div></div>
+      <div class="filter-row"><span class="label">状态</span><div class="opts" data-key="status"></div></div>
+      <div class="filter-row"><span class="label">题材</span><div class="opts" data-key="tag" id="tag-opts"></div></div>
+    </div>
+
+    <div class="toolbar">
+      <span class="result-meta" id="result-meta"></span>
+      <div class="grow"></div>
+      <label class="result-meta"><input type="checkbox" id="offline"> 含已下架</label>
+      <label class="result-meta">排序
+        <select id="sort">
+          <option value="heat">热度（最高单季）</option>
+          <option value="heat_d1">热度日增</option>
+          <option value="heat_d7">热度近 7 天增量</option>
+          <option value="favorites">收藏（各季合计）</option>
+          <option value="fav_d1">收藏日增</option>
+          <option value="fav_d7">收藏近 7 天增量</option>
+          <option value="likes">点赞（各季合计）</option>
+          <option value="rating">评分（≥100 人评分）</option>
+          <option value="newest">最新上线</option>
+          <option value="episodes">总集数</option>
+          <option value="seasons">季数</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="list" id="list"><div class="loading">加载中…</div></div>
+    <div class="pager" id="pager"></div>
+
+    <section class="notes">
+      <h3>口径说明</h3>
+      <dl>
+        <dt>多季合并</dt><dd>按红果详情页里的官方系列编号合并（官网“已上线 N 季”的那一组），不只看剧名，所以不同剧组的同名改编不会被错误合并。还没抓到详情页的剧暂时单独显示，后台核实后自动并入。</dd>
+        <dt>总集数</dt><dd>系列内所有已上线季的集数之和；预约中、未上线的季不计入；已下架的季不计入。</dd>
+        <dt>热度</dt><dd>系列内热度最高的一季的当前热度（红果展示的实时热度，每天随观看和互动涨落）。</dd>
+        <dt>收藏 / 点赞</dt><dd>系列内各季累计值相加。</dd>
+        <dt>评分</dt><dd>各季评分按评分人数加权平均。</dd>
+        <dt>日增 / 近 7 天</dt><dd>本站每日快照之差（各季相加）；只有本站持续跟踪的剧（上过榜或出现在官网分类列表）才有。</dd>
+        <dt>上线</dt><dd>最新一季的上线天数，上线当天算第 1 天。没抓到上线时间的剧按剧集编号估算。</dd>
+      </dl>
+    </section>
+  </main>
+  <footer>数据来自红果短剧官网公开页面，仅供个人研究参考。本站不抓取、不显示任何剧集图片与视频。</footer>
+  <script src="/assets/common.js"></script>
+  <script src="/assets/scan.js"></script>
+</body>
+</html>

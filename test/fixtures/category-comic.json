@@ -1,0 +1,313 @@
+{
+ "route": "category_$",
+ "data": {
+  "categoryRoute": {
+   "contentType": "comic-drama",
+   "contentTypeLabel": "漫剧",
+   "rpcContentType": 3,
+   "categoryJsonIds": [],
+   "displayName": "漫剧",
+   "legacyQueries": [],
+   "enabled": true,
+   "canonicalPath": "/category/comic-drama",
+   "isAggregate": false
+  },
+  "selectorList": [
+   {
+    "row_id": 1,
+    "row_name": "全部分类",
+    "items": [
+     {
+      "selector_item_id": "fantasy",
+      "show_name": "玄幻",
+      "category_json_ids": [
+       "5967"
+      ]
+     },
+     {
+      "selector_item_id": "drama",
+      "show_name": "剧情",
+      "category_json_ids": [
+       "6019"
+      ]
+     },
+     {
+      "selector_item_id": "wonder",
+      "show_name": "奇幻",
+      "category_json_ids": [
+       "5975"
+      ]
+     },
+     {
+      "selector_item_id": "sci-fi",
+      "show_name": "科幻",
+      "category_json_ids": [
+       "5994"
+      ]
+     },
+     {
+      "selector_item_id": "adventure",
+      "show_name": "冒险",
+      "category_json_ids": [
+       "6003"
+      ]
+     },
+     {
+      "selector_item_id": "action",
+      "show_name": "动作",
+      "category_json_ids": [
+       "9281"
+      ]
+     },
+     {
+      "selector_item_id": "variety",
+      "show_name": "综艺",
+      "category_json_ids": [
+       "9280"
+      ]
+     },
+     {
+      "selector_item_id": "romance",
+      "show_name": "爱情",
+      "category_json_ids": [
+       "5876"
+      ]
+     },
+     {
+      "selector_item_id": "period",
+      "show_name": "年代",
+      "category_json_ids": [
+       "5891"
+      ]
+     },
+     {
+      "selector_item_id": "legend",
+      "show_name": "传奇",
+      "category_json_ids": [
+       "5912"
+      ]
+     },
+     {
+      "selector_item_id": "growth",
+      "show_name": "成长",
+      "category_json_ids": [
+       "5916"
+      ]
+     },
+     {
+      "selector_item_id": "family",
+      "show_name": "家庭",
+      "category_json_ids": [
+       "5924"
+      ]
+     },
+     {
+      "selector_item_id": "clan",
+      "show_name": "家族",
+      "category_json_ids": [
+       "5931"
+      ]
+     },
+     {
+      "selector_item_id": "cute-kids",
+      "show_name": "萌宝",
+      "category_json_ids": [
+       "5936"
+      ]
+     },
+     {
+      "selector_item_id": "suspense",
+      "show_name": "悬疑",
+      "category_json_ids": [
+       "5939"
+      ]
+     },
+     {
+      "selector_item_id": "thriller",
+      "show_name": "惊悚",
+      "category_json_ids": [
+       "5949"
+      ]
+     },
+     {
+      "selector_item_id": "horror",
+      "show_name": "恐怖",
+      "category_json_ids": [
+       "5951"
+      ]
+     },
+     {
+      "selector_item_id": "supernatural",
+      "show_name": "志怪",
+      "category_json_ids": [
+       "5955"
+      ]
+     },
+     {
+      "selector_item_id": "costume",
+      "show_name": "古装",
+      "category_json_ids": [
+       "5958"
+      ]
+     },
+     {
+      "selector_item_id": "urban",
+      "show_name": "都市",
+      "category_json_ids": [
+       "5981"
+      ]
+     },
+     {
+      "selector_item_id": "youth",
+      "show_name": "青春",
+      "category_json_ids": [
+       "5987"
+      ]
+     },
+     {
+      "selector_item_id": "comedy",
+      "show_name": "喜剧",
+      "category_json_ids": [
+       "5991"
+      ]
+     },
+     {
+      "selector_item_id": "disaster",
+      "show_name": "灾难",
+      "category_json_ids": [
+       "5998"
+      ]
+     },
+     {
+      "selector_item_id": "war",
+      "show_name": "战争",
+      "category_json_ids": [
+       "6014"
+      ]
+     },
+     {
+      "selector_item_id": "magic-fantasy",
+      "show_name": "魔幻",
+      "category_json_ids": [
+       "6023"
+      ]
+     }
+    ]
+   }
+  ],
+  "pagination": {
+   "total": 800,
+   "pageNum": 1,
+   "pageSize": 24,
+   "totalPages": 34
+  },
+  "isSuccess": true,
+  "recommendList": [
+   {
+    "episode_cnt": 1000,
+    "accessible_episode_cnt": 3,
+    "pay_type": 0,
+    "rating": 8,
+    "series_like_count": "8043000",
+    "series_favorite_count": "3039000",
+    "series_id": "7703596559572667454",
+    "series_name": "灵葫仙缘：凡夫问道",
+    "series_cover": "",
+    "series_intro": "二狗子原地修仙——还是被老骗子忽悠的那种。一个连猪食都要偷吃",
+    "tags": [
+     "玄幻",
+     "玄幻仙侠",
+     "法宝神器",
+     "升级流",
+     "大男主",
+     "亲缘纠葛",
+     "异界",
+     "古代",
+     "修仙问道"
+    ],
+    "episode_right_text": "全1000集",
+    "celebrities": [],
+    "series_episode_info": {
+     "episode_cnt": 1000,
+     "episode_total_cnt": 1000,
+     "series_status": 1
+    },
+    "vid_list": [],
+    "record_number": "（番茄）微短剧备字（2026）第275085号",
+    "hot_score_data": {
+     "score": 67172061,
+     "text": "6717万热度"
+    }
+   },
+   {
+    "episode_cnt": 655,
+    "accessible_episode_cnt": 3,
+    "pay_type": 0,
+    "rating": 9,
+    "series_like_count": "8813000",
+    "series_favorite_count": "3652000",
+    "series_id": "7711686067681758270",
+    "series_name": "贴地武夫，谁教他练剑起飞的！第一季",
+    "series_cover": "",
+    "series_intro": "武夫秦关奉师父之命下山入赘南家，机缘救下身中寒毒的南柔，两人",
+    "tags": [
+     "玄幻",
+     "玄幻仙侠",
+     "隐藏实力",
+     "奉命下山",
+     "擂台比武",
+     "大男主",
+     "异界",
+     "古代"
+    ],
+    "episode_right_text": "全655集",
+    "celebrities": [],
+    "series_episode_info": {
+     "episode_cnt": 655,
+     "episode_total_cnt": 655,
+     "series_status": 1
+    },
+    "vid_list": [],
+    "record_number": "（番茄）微短剧备字（2026）第383659号",
+    "hot_score_data": {
+     "score": 69521747,
+     "text": "6952万热度"
+    }
+   },
+   {
+    "episode_cnt": 173,
+    "accessible_episode_cnt": 3,
+    "pay_type": 0,
+    "rating": 8.4,
+    "series_like_count": "2651000",
+    "series_favorite_count": "1413000",
+    "series_id": "7713964856067492926",
+    "series_name": "师承家学，困厄自消",
+    "series_cover": "",
+    "series_intro": "自幼跟着长辈修习古法的南栀，意外得知自己与一户人家有着血缘渊",
+    "tags": [
+     "奇幻",
+     "玄学",
+     "降妖除魔",
+     "大女主",
+     "神怪",
+     "现代",
+     "都市脑洞"
+    ],
+    "episode_right_text": "全173集",
+    "celebrities": [],
+    "series_episode_info": {
+     "episode_cnt": 173,
+     "episode_total_cnt": 173,
+     "series_status": 1
+    },
+    "vid_list": [],
+    "record_number": "（番茄）微短剧备字（2026）第413049号",
+    "hot_score_data": {
+     "score": 64148729,
+     "text": "6414万热度"
+    }
+   }
+  ]
+ }
+}

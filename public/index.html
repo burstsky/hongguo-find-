@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>红果短剧排行榜 · 红果短剧情报站</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <header id="site-header"></header>
+  <main>
+    <h1>红果短剧排行榜</h1>
+    <p class="lead">每天自动记录红果官网各榜单：名次升降、在榜天数、热度与收藏日增、上线天数。多季剧同时给出<b>全系列总集数</b>（所有已上线季的集数之和）。</p>
+
+    <div class="tabs board" id="board-tabs"></div>
+    <div class="toolbar">
+      <div class="tabs" id="kind-tabs"></div>
+      <div class="grow"></div>
+      <label class="result-meta">榜日 <select id="day-select"></select></label>
+    </div>
+
+    <div class="summary" id="summary" hidden></div>
+
+    <div class="filter-panel" id="filters" hidden>
+      <div class="filter-row"><span class="label">变化</span><div class="opts" id="move-opts"></div></div>
+      <div class="filter-row" id="type-row"><span class="label">类型</span><div class="opts" id="type-opts"></div></div>
+    </div>
+    <div class="dropped" id="dropped"></div>
+
+    <div class="list" id="list"><div class="loading">加载中…</div></div>
+
+    <section class="notes">
+      <h3>口径说明</h3>
+      <div id="board-desc"></div>
+      <dl>
+        <dt>全系列总集数</dt><dd>同一官方系列（红果详情页里的系列编号，即官网“已上线 N 季”的那一组）所有已上线季的集数之和；未上线的季不计入。官网显示的季数多于本站已找到的季数时，标注“已收录 x/N 季（补全中）”，后台会继续寻找缺失的季。</dd>
+        <dt>本季集数</dt><dd>上榜这一季的集数（连载中的剧为当前已上线集数）。</dd>
+        <dt>上升 / 下降 / 持平</dt><dd>名次与本站记录的上一个榜日相比。</dd>
+        <dt>新进 / 回榜</dt><dd>新进：本站数据里第一次进这个榜；回榜：以前上过这个榜、上一个榜日不在。</dd>
+        <dt>在榜天数</dt><dd>相邻榜日连续在榜的天数；带 + 表示本站开始记录这个榜时它已经在榜，实际更长。</dd>
+        <dt>日增</dt><dd>这一榜日的数值比本站上一次记录多出的量；热度会涨也会跌。第一次记录的剧显示“—”。</dd>
+        <dt>上线天数</dt><dd>按红果详情页的上线时间计算，上线当天算第 1 天。</dd>
+      </dl>
+    </section>
+  </main>
+  <footer>数据来自红果短剧官网公开页面，仅供个人研究参考。本站不抓取、不显示任何剧集图片与视频。</footer>
+  <script src="/assets/common.js"></script>
+  <script src="/assets/rank.js"></script>
+</body>
+</html>
