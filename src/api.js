@@ -20,6 +20,7 @@ const SORTS = {
 };
 const ONLINE_RANGES = { '1-3': [1, 3], '4-7': [4, 7], '8-14': [8, 14], '15-30': [15, 30], '31-60': [31, 60], '61-365': [61, 365], '366-': [366, 100000] };
 const EPISODE_RANGES = { '1-100': [1, 100], '101-300': [101, 300], '301-600': [301, 600], '601-1000': [601, 1000], '1001-': [1001, 1e9] };
+const MAX_EPISODES = 1e9;
 
 /** 北京时间某天 0 点对应的 unix 秒 */
 function dayStartSec(day) {
@@ -28,6 +29,38 @@ function dayStartSec(day) {
 
 function escapeLike(text) {
   return String(text).replace(/[\\%_]/g, ch => `\\${ch}`);
+}
+
+function parseEpisodeFilter(value) {
+  const raw = String(value ?? '').trim().replace(/\s*集$/, '');
+  if (!raw) return null;
+  if (EPISODE_RANGES[raw]) return EPISODE_RANGES[raw];
+  const text = raw.replace(/\s+/g, '');
+  let match;
+  if ((match = /^(\d+)\+$/.exec(text))) {
+    const n = Number(match[1]);
+    return Number.isSafeInteger(n) && n <= MAX_EPISODES ? [n, MAX_EPISODES] : null;
+  }
+  if ((match = /^(>=|>|<=|<|=)(\d+)$/.exec(text))) {
+    const n = Number(match[2]);
+    if (!Number.isSafeInteger(n) || n < 0 || n > MAX_EPISODES) return null;
+    if (match[1] === '>=') return [n, MAX_EPISODES];
+    if (match[1] === '>') return [Math.min(MAX_EPISODES, n + 1), MAX_EPISODES];
+    if (match[1] === '<=') return [0, n];
+    if (match[1] === '<') return [0, Math.max(0, n - 1)];
+    return [n, n];
+  }
+  if ((match = /^(\d*)-(\d*)$/.exec(text))) {
+    if (!match[1] && !match[2]) return null;
+    const min = match[1] ? Number(match[1]) : 0;
+    const max = match[2] ? Number(match[2]) : MAX_EPISODES;
+    return Number.isSafeInteger(min) && Number.isSafeInteger(max) && min <= max ? [min, max] : null;
+  }
+  if (/^\d+$/.test(text)) {
+    const n = Number(text);
+    return Number.isSafeInteger(n) && n <= MAX_EPISODES ? [n, n] : null;
+  }
+  return null;
 }
 
 class Api {
@@ -72,7 +105,11 @@ class Api {
     }));
     const genres = {};
     for (const type of ['comic', 'real', 'ai']) genres[type] = store.getMeta(`genres:${type}`, []);
-    return { now: Date.now(), today: bjDay(), boards, genres, counts: this.counts(), typeNames: TYPE_NAMES };
+    const bigLabels = new Set(Object.values(genres).flatMap(items => items.map(item => item.label)));
+    const subGenres = store.prep('SELECT tag, count FROM tag_counts WHERE count > 0 ORDER BY count DESC, tag ASC').all()
+      .filter(row => !bigLabels.has(row.tag))
+      .map(row => ({ label: row.tag, count: row.count }));
+    return { now: Date.now(), today: bjDay(), boards, genres, subGenres, counts: this.counts(), typeNames: TYPE_NAMES };
   }
 
   // ------------------------------------------------------------------ 排行榜
@@ -274,10 +311,12 @@ class Api {
       where.push('g.type = @type');
       args.type = params.type;
     } else if (params.type === 'unknown') where.push('g.type IS NULL');
-    const tag = String(params.tag || '').trim().slice(0, 30);
-    if (tag) {
-      where.push("g.tags LIKE @tag ESCAPE '\\'");
-      args.tag = `%|${escapeLike(tag)}|%`;
+    const asValues = value => Array.isArray(value) ? value : [value];
+    const tagValues = [...asValues(params.genre), ...asValues(params.tag)];
+    const tags = [...new Set(tagValues.map(tag => String(tag || '').trim().slice(0, 30)).filter(Boolean))];
+    for (const [index, tag] of tags.entries()) {
+      where.push(`g.tags LIKE @tag${index} ESCAPE '\\'`);
+      args[`tag${index}`] = `%|${escapeLike(tag)}|%`;
     }
     const today = bjDay();
     const range = ONLINE_RANGES[params.online];
@@ -287,7 +326,10 @@ class Api {
       args.visFrom = dayStartSec(dayAdd(today, -(range[1] - 1)));
       args.visTo = dayStartSec(dayAdd(today, -(range[0] - 1))) + 86400;
     }
-    const eps = EPISODE_RANGES[params.episodes];
+    const eps = parseEpisodeFilter(params.episodes);
+    if (params.episodes && !eps) {
+      return { status: 400, error: '总集数格式无效，可使用 >500、>=500、<=300、300-600 等写法' };
+    }
     if (eps) {
       where.push('g.total_episodes BETWEEN @epMin AND @epMax');
       args.epMin = eps[0];
@@ -356,7 +398,7 @@ class Api {
       leadId: g.lead_id,
       type: g.type,
       typeName: TYPE_NAMES[g.type] || '',
-      tags: splitTags(g.tags).slice(0, 6),
+      tags: splitTags(g.tags),
       intro: g.intro,
       novel: g.novel,
       seasonsFound: g.seasons_found,

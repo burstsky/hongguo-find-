@@ -120,6 +120,45 @@ test('短剧大全：多季合并、搜季名、按总集数筛选', () => {
   assert.equal(a.scan({ online: '8-14' }).items.map(i => i.title).join(), '满院亲戚全是上古大妖'); // 最新一季上线第 13 天
 });
 
+test('短剧大全：显示全部标签、多题材同时命中、自定义总集数', () => {
+  const store = new Store(':memory:');
+  const add = (id, name, episodes, tags) => {
+    store.upsertFromDetail({
+      id, name, episodes, firstVisible: Math.floor(NOW / 1000) - DAY_SEC, tags, cast: [], related: [],
+      heat: 1000, favorites: 100, likes: 10, rating: 9, ratingCount: 100
+    }, NOW);
+    store.recomputeGroup(`s:${id}`, NOW);
+  };
+  add('780000000000000001', '爱情直爽女主', 600, ['标签1', '标签2', '标签3', '标签4', '标签5', '标签6', '标签7', '标签8', '标签9', '标签10', '标签11', '爱情', '直爽女主']);
+  add('780000000000000002', '只有爱情', 500, ['爱情', '都市']);
+  add('780000000000000003', '只有直爽女主', 300, ['直爽女主', '都市']);
+  store.setMeta('genres:comic', [{ slug: 'romance', label: '爱情' }]);
+
+  const a = api(store);
+  const allTags = a.scan({ q: '爱情直爽女主' }).items[0].tags;
+  assert.equal(allTags.length, 13);
+  assert.ok(allTags.includes('标签12') === false);
+  assert.ok(allTags.includes('直爽女主'));
+
+  const both = a.scan({ tag: ['爱情', '直爽女主'] });
+  assert.equal(both.total, 1);
+  assert.equal(both.items[0].title, '爱情直爽女主');
+  assert.equal(a.scan({ tag: '爱情' }).total, 2);
+  assert.equal(a.scan({ tag: ['爱情', '爱情'] }).total, 2);
+  assert.equal(a.scan({ genre: '爱情', tag: '直爽女主' }).total, 1);
+  assert.equal(a.scan({ genre: ['爱情', '爱情'], tag: '直爽女主' }).total, 1);
+
+  const meta = a.meta();
+  assert.ok(!meta.subGenres.some(item => item.label === '爱情'));
+  assert.equal(meta.subGenres.find(item => item.label === '直爽女主').count, 2);
+
+  assert.equal(a.scan({ episodes: '>500' }).items.map(i => i.title).join(), '爱情直爽女主');
+  assert.equal(a.scan({ episodes: '>=500' }).total, 2);
+  assert.equal(a.scan({ episodes: '<=300' }).items[0].title, '只有直爽女主');
+  assert.equal(a.scan({ episodes: '500-600' }).total, 2);
+  assert.equal(a.scan({ episodes: '>五百' }).status, 400);
+});
+
 test('排行榜：名次升降、新进、回榜、跌出、日增与全系列集数', () => {
   const store = seeded();
   const today = bjDay(NOW);

@@ -30,10 +30,17 @@ function createWebServer({ api, scheduler, crawler, config, log = () => {} }) {
 
   async function handleApi(req, res, url) {
     const q = Object.fromEntries(url.searchParams);
+    for (const key of ['genre', 'tag']) {
+      const values = url.searchParams.getAll(key);
+      if (values.length > 1) q[key] = values;
+    }
     const p = url.pathname;
     if (req.method === 'GET' && p === '/api/meta') return sendJson(res, 200, api.meta());
     if (req.method === 'GET' && p === '/api/rank') return sendJson(res, 200, api.rank(q));
-    if (req.method === 'GET' && p === '/api/scan') return sendJson(res, 200, api.scan(q));
+    if (req.method === 'GET' && p === '/api/scan') {
+      const data = api.scan(q);
+      return sendJson(res, data.status || 200, data);
+    }
     if (req.method === 'GET' && p === '/api/status') return sendJson(res, 200, api.status());
     let m;
     if (req.method === 'GET' && (m = /^\/api\/series\/(\d{6,30})$/.exec(p))) {

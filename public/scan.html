@@ -25,7 +25,14 @@
       <div class="filter-row"><span class="label">季数</span><div class="opts" data-key="multi"></div></div>
       <div class="filter-row"><span class="label">原著</span><div class="opts" data-key="novel"></div></div>
       <div class="filter-row"><span class="label">状态</span><div class="opts" data-key="status"></div></div>
-      <div class="filter-row"><span class="label">题材</span><div class="opts" data-key="tag" id="tag-opts"></div></div>
+      <div class="filter-row"><span class="label">题材大类</span><div class="opts" data-key="genre" id="genre-opts"></div></div>
+      <div class="filter-row">
+        <span class="label">题材小类</span>
+        <div class="subgenre-filter">
+          <input class="tag-input filter-input" id="subgenre-search" placeholder="搜索题材小类，回车添加" autocomplete="off">
+          <div class="opts" id="subgenre-opts"></div>
+        </div>
+      </div>
     </div>
 
     <div class="toolbar">
@@ -57,6 +64,10 @@
       <dl>
         <dt>多季合并</dt><dd>按红果详情页里的官方系列编号合并（官网“已上线 N 季”的那一组），不只看剧名，所以不同剧组的同名改编不会被错误合并。还没抓到详情页的剧暂时单独显示，后台核实后自动并入。</dd>
         <dt>总集数</dt><dd>系列内所有已上线季的集数之和；预约中、未上线的季不计入；已下架的季不计入。</dd>
+        <dt>自定义集数</dt><dd>支持 <code>&gt;500</code>、<code>&gt;=500</code>、<code>&lt;=300</code>、<code>300-600</code> 等写法，输入后按回车或点“应用”。</dd>
+        <dt>题材大类</dt><dd>来源是官网分类页的题材筛选器，例如爱情、家庭、都市。</dd>
+        <dt>题材小类</dt><dd>来源是剧集详情页的标签，例如揭露阴谋、经营奋斗、直爽女主。可以搜索全部小类。</dd>
+        <dt>组合筛选</dt><dd>大类、小类都支持多选，所有已选条件必须同时命中。例如“爱情 + 直爽女主”只显示同时满足两项的剧。</dd>
         <dt>热度</dt><dd>系列内热度最高的一季的当前热度（红果展示的实时热度，每天随观看和互动涨落）。</dd>
         <dt>收藏 / 点赞</dt><dd>系列内各季累计值相加。</dd>
         <dt>评分</dt><dd>各季评分按评分人数加权平均。</dd>

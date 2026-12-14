@@ -1,7 +1,7 @@
 /* 短剧大全页：多季合并 */
 (function () {
   'use strict';
-  const { esc, wan, delta, int, api, params, setParams, renderHeader } = HG;
+  const { esc, wan, delta, int, api, renderHeader } = HG;
   renderHeader('scan');
   const $ = id => document.getElementById(id);
 
@@ -13,37 +13,78 @@
     novel: [['', '全部'], ['1', '有原著'], ['0', '无原著']],
     status: [['', '全部'], ['finished', '已完结'], ['ongoing', '连载中'], ['upcoming', '待上线']]
   };
-  const KEYS = ['q', 'type', 'online', 'episodes', 'multi', 'novel', 'status', 'tag', 'sort', 'offline', 'page'];
+  const KEYS = ['q', 'type', 'online', 'episodes', 'multi', 'novel', 'status', 'sort', 'offline', 'page'];
+  const DEFAULT_SUBGENRES = ['揭露阴谋', '经营奋斗', '友情岁月', '直爽女主', '群像'];
   let state = {};
-  let tags = [];
+  let genreOptions = [];
+  let subGenreOptions = [];
+  let subGenreQuery = '';
 
   function readState() {
-    const p = params();
-    state = Object.fromEntries(KEYS.map(k => [k, p[k] || '']));
+    const p = new URLSearchParams(location.search);
+    state = Object.fromEntries(KEYS.map(k => [k, p.get(k) || '']));
+    state.genres = [...new Set(p.getAll('genre').map(tag => tag.trim()).filter(Boolean))];
+    state.tags = [...new Set(p.getAll('tag').map(tag => tag.trim()).filter(Boolean))];
     if (!state.sort) state.sort = 'heat';
+    subGenreQuery = '';
     $('q').value = state.q;
     $('sort').value = state.sort;
     $('offline').checked = state.offline === '1';
+    const subGenreSearch = $('subgenre-search');
+    if (subGenreSearch) subGenreSearch.value = '';
   }
 
   function renderOptions() {
     for (const el of document.querySelectorAll('.opts[data-key]')) {
       const key = el.dataset.key;
-      if (key === 'tag') {
-        const list = [['', '全部'], ...tags.map(t => [t, t])];
-        if (state.tag && !tags.includes(state.tag)) list.push([state.tag, state.tag]);
-        el.innerHTML = list.map(([v, label]) => `<button class="opt ${state.tag === v ? 'active' : ''}" data-key="tag" data-value="${esc(v)}">${esc(label)}</button>`).join('')
-          + '<input class="tag-input" id="tag-input" placeholder="其它题材/标签，回车" style="height:26px;width:150px;font-size:12px">';
+      if (key === 'genre') {
+        const list = [['', '全部'], ...genreOptions.map(tag => [tag, tag])];
+        for (const tag of state.genres) if (!genreOptions.includes(tag)) list.push([tag, tag]);
+        el.innerHTML = list.map(([v, label]) => {
+          const active = v ? state.genres.includes(v) : state.genres.length === 0;
+          return `<button class="opt ${active ? 'active' : ''}" data-key="genre" data-value="${esc(v)}">${esc(label)}</button>`;
+        }).join('');
+        continue;
+      }
+      if (key === 'episodes') {
+        const preset = OPTIONS.episodes.some(([value]) => value && value === state.episodes);
+        el.innerHTML = OPTIONS.episodes.map(([v, label]) => `<button class="opt ${state.episodes === v ? 'active' : ''}" data-key="episodes" data-value="${v}">${label}</button>`).join('')
+          + `<input class="tag-input filter-input" id="episodes-custom" value="${esc(preset ? '' : state.episodes)}" placeholder="自定义：>500 或 300-600" inputmode="text">`
+          + '<button class="btn filter-apply" data-action="episodes-apply">应用</button>';
         continue;
       }
       el.innerHTML = OPTIONS[key].map(([v, label]) => `<button class="opt ${state[key] === v ? 'active' : ''}" data-key="${key}" data-value="${v}">${label}</button>`).join('');
     }
+    renderSubGenres();
+  }
+
+  function renderSubGenres() {
+    const el = $('subgenre-opts');
+    if (!el) return;
+    const all = subGenreOptions.map(item => item.label);
+    const defaults = DEFAULT_SUBGENRES.filter(tag => all.includes(tag));
+    const matched = subGenreQuery
+      ? all.filter(tag => tag.includes(subGenreQuery))
+      : [...defaults, ...all.slice(0, 60)];
+    const visible = [...new Set([...state.tags, ...matched])];
+    const list = [['', '全部'], ...visible.map(tag => [tag, tag])];
+    el.innerHTML = list.map(([v, label]) => {
+      const active = v ? state.tags.includes(v) : state.tags.length === 0;
+      return `<button class="opt ${active ? 'active' : ''}" data-key="subgenre" data-value="${esc(v)}">${esc(label)}</button>`;
+    }).join('');
   }
 
   function query() {
     const sp = new URLSearchParams();
     for (const k of KEYS) if (state[k]) sp.set(k, state[k]);
+    for (const genre of state.genres) sp.append('genre', genre);
+    for (const tag of state.tags) sp.append('tag', tag);
     return sp.toString();
+  }
+
+  function syncUrl() {
+    const qs = query();
+    history.pushState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}`);
   }
 
   function seasonChips(item) {
@@ -114,7 +155,7 @@
   }
 
   async function load(push = false) {
-    if (push) setParams(state);
+    if (push) syncUrl();
     renderOptions();
     $('list').innerHTML = '<div class="loading">加载中…</div>';
     try {
@@ -132,7 +173,25 @@
   document.addEventListener('click', event => {
     const btn = event.target.closest('button');
     if (!btn) return;
-    if (btn.dataset.key) {
+    if (btn.dataset.action === 'episodes-apply') {
+      state.episodes = $('episodes-custom').value.trim();
+      state.page = '';
+      load(true);
+    } else if (btn.dataset.key === 'genre') {
+      const genre = btn.dataset.value;
+      if (!genre) state.genres = [];
+      else if (state.genres.includes(genre)) state.genres = state.genres.filter(value => value !== genre);
+      else state.genres = [...state.genres, genre];
+      state.page = '';
+      load(true);
+    } else if (btn.dataset.key === 'subgenre') {
+      const tag = btn.dataset.value;
+      if (!tag) state.tags = [];
+      else if (state.tags.includes(tag)) state.tags = state.tags.filter(value => value !== tag);
+      else state.tags = [...state.tags, tag];
+      state.page = '';
+      load(true);
+    } else if (btn.dataset.key) {
       state[btn.dataset.key] = btn.dataset.value;
       state.page = '';
       load(true);
@@ -147,12 +206,26 @@
   });
 
   document.addEventListener('keydown', event => {
-    if (event.target.id === 'tag-input' && event.key === 'Enter') {
+    if (event.target.id === 'subgenre-search' && event.key === 'Enter') {
       event.preventDefault();
-      state.tag = event.target.value.trim();
+      const value = event.target.value.trim().slice(0, 30);
+      const tag = subGenreOptions.find(item => item.label === value)?.label || value;
+      if (tag && !state.tags.includes(tag)) state.tags = [...state.tags, tag];
+      subGenreQuery = '';
+      event.target.value = '';
+      state.page = '';
+      load(true);
+    } else if (event.target.id === 'episodes-custom' && event.key === 'Enter') {
+      event.preventDefault();
+      state.episodes = event.target.value.trim();
       state.page = '';
       load(true);
     }
+  });
+
+  $('subgenre-search').addEventListener('input', event => {
+    subGenreQuery = event.target.value.trim();
+    renderSubGenres();
   });
 
   $('search-form').addEventListener('submit', event => {
@@ -178,8 +251,19 @@
   window.addEventListener('hg:meta', event => {
     const g = event.detail.genres || {};
     const seen = new Set();
-    tags = [];
-    for (const type of ['comic', 'real', 'ai']) for (const item of g[type] || []) if (!seen.has(item.label)) { seen.add(item.label); tags.push(item.label); }
+    genreOptions = [];
+    for (const type of ['comic', 'real', 'ai']) for (const item of g[type] || []) if (!seen.has(item.label)) { seen.add(item.label); genreOptions.push(item.label); }
+    subGenreOptions = (Array.isArray(event.detail.subGenres) ? event.detail.subGenres : [])
+      .filter(item => item && item.label && !seen.has(item.label));
+    const bigGenres = new Set(genreOptions);
+    const promoted = state.tags.filter(tag => bigGenres.has(tag));
+    if (promoted.length) {
+      state.genres = [...new Set([...state.genres, ...promoted])];
+      state.tags = state.tags.filter(tag => !bigGenres.has(tag));
+      const qs = query();
+      history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}`);
+    }
+    $('subgenre-search').placeholder = `搜索全部 ${subGenreOptions.length} 个题材小类，回车添加`;
     renderOptions();
   });
 

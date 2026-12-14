@@ -182,6 +182,12 @@ CREATE TABLE IF NOT EXISTS meta (
   name TEXT PRIMARY KEY,
   value TEXT
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS tag_counts (
+  tag TEXT PRIMARY KEY,
+  count INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_tag_counts_count ON tag_counts(count DESC, tag);
 `;
 
 class Store {
@@ -194,6 +200,7 @@ class Store {
     this.migrate();
     this.cache = new Map();
     this.txDepth = 0;
+    this.ensureTagCounts();
   }
 
   /** 旧版本数据库补列（新增字段时保持兼容） */
@@ -271,6 +278,43 @@ class Store {
   setMeta(key, value) {
     this.prep('INSERT INTO meta (name, value) VALUES (@name, @value) ON CONFLICT(name) DO UPDATE SET value = excluded.value')
       .run({ name: key, value: JSON.stringify(value) });
+  }
+
+  ensureTagCounts() {
+    if (this.getMeta('tag_counts:ready', false)) return;
+    if (this.prep('SELECT COUNT(*) AS n FROM groups').get().n) this.rebuildTagCounts();
+    else this.setMeta('tag_counts:ready', true);
+  }
+
+  rebuildTagCounts() {
+    const counts = new Map();
+    for (const row of this.prep('SELECT tags FROM groups WHERE tags IS NOT NULL').all()) {
+      for (const tag of splitTags(row.tags)) counts.set(tag, (counts.get(tag) || 0) + 1);
+    }
+    this.tx(() => {
+      this.db.exec('DELETE FROM tag_counts');
+      const insert = this.prep('INSERT INTO tag_counts (tag, count) VALUES (@tag, @count)');
+      for (const [tag, count] of counts) insert.run({ tag, count });
+      this.setMeta('tag_counts:ready', true);
+    });
+    return counts.size;
+  }
+
+  adjustTagCounts(oldTags, newTags) {
+    const before = new Set(oldTags);
+    const after = new Set(newTags);
+    const decrease = this.prep('UPDATE tag_counts SET count = count - 1 WHERE tag = @tag');
+    const remove = this.prep('DELETE FROM tag_counts WHERE tag = @tag AND count <= 0');
+    const increase = this.prep(`
+      INSERT INTO tag_counts (tag, count) VALUES (@tag, 1)
+      ON CONFLICT(tag) DO UPDATE SET count = count + 1
+    `);
+    for (const tag of before) {
+      if (after.has(tag)) continue;
+      decrease.run({ tag });
+      remove.run({ tag });
+    }
+    for (const tag of after) if (!before.has(tag)) increase.run({ tag });
   }
 
   getSeries(id) {
@@ -510,13 +554,17 @@ class Store {
   /** 重新计算一个合并行（g:系列编号 或 s:单剧编号） */
   recomputeGroup(key, now = Date.now()) {
     if (!key) return null;
+    const previous = this.prep('SELECT tags FROM groups WHERE gkey = @gkey').get({ gkey: key });
     const isGroup = key.startsWith('g:');
     let members = isGroup
       ? this.prep('SELECT * FROM series WHERE group_id = @g').all({ g: key.slice(2) })
       : this.prep('SELECT * FROM series WHERE id = @id AND group_id IS NULL').all({ id: key.slice(2) });
     members = members.filter(m => m.name);
     if (!members.length) {
-      this.prep('DELETE FROM groups WHERE gkey = @gkey').run({ gkey: key });
+      this.tx(() => {
+        this.adjustTagCounts(splitTags(previous?.tags), []);
+        this.prep('DELETE FROM groups WHERE gkey = @gkey').run({ gkey: key });
+      });
       return null;
     }
     const nowSec = Math.floor(now / 1000);
@@ -533,7 +581,7 @@ class Store {
 
     const tagVotes = new Map();
     for (const m of [...pool].reverse()) for (const t of splitTags(m.tags)) tagVotes.set(t, (tagVotes.get(t) || 0) + 1);
-    const tags = joinTags([...tagVotes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([t]) => t));
+    const tags = joinTags([...tagVotes.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t));
 
     const sum = field => {
       let total = null;
@@ -587,25 +635,28 @@ class Store {
       fav_d7: sum('fav_d7'),
       now
     };
-    this.prep(`
-      INSERT INTO groups (gkey, title, names, lead_id, latest_id, type, tags, intro, novel, seasons_found, seasons_released,
-        seasons_official, total_episodes, latest_episodes, heat, favorites, likes, rating, rating_count, first_visible,
-        latest_visible, visible_est, finished, offline, upcoming, heat_d1, fav_d1, heat_d7, fav_d7, updated_at)
-      VALUES (@gkey, @title, @names, @lead_id, @latest_id, @type, @tags, @intro, @novel, @seasons_found, @seasons_released,
-        @seasons_official, @total_episodes, @latest_episodes, @heat, @favorites, @likes, @rating, @rating_count, @first_visible,
-        @latest_visible, @visible_est, @finished, @offline, @upcoming, @heat_d1, @fav_d1, @heat_d7, @fav_d7, @now)
-      ON CONFLICT(gkey) DO UPDATE SET
-        title = excluded.title, names = excluded.names, lead_id = excluded.lead_id, latest_id = excluded.latest_id,
-        type = excluded.type, tags = excluded.tags, intro = excluded.intro, novel = excluded.novel,
-        seasons_found = excluded.seasons_found, seasons_released = excluded.seasons_released,
-        seasons_official = excluded.seasons_official, total_episodes = excluded.total_episodes,
-        latest_episodes = excluded.latest_episodes, heat = excluded.heat, favorites = excluded.favorites,
-        likes = excluded.likes, rating = excluded.rating, rating_count = excluded.rating_count,
-        first_visible = excluded.first_visible, latest_visible = excluded.latest_visible,
-        visible_est = excluded.visible_est, finished = excluded.finished, offline = excluded.offline, upcoming = excluded.upcoming,
-        heat_d1 = excluded.heat_d1, fav_d1 = excluded.fav_d1, heat_d7 = excluded.heat_d7, fav_d7 = excluded.fav_d7,
-        updated_at = excluded.updated_at
-    `).run(row);
+    this.tx(() => {
+      this.adjustTagCounts(splitTags(previous?.tags), splitTags(tags));
+      this.prep(`
+        INSERT INTO groups (gkey, title, names, lead_id, latest_id, type, tags, intro, novel, seasons_found, seasons_released,
+          seasons_official, total_episodes, latest_episodes, heat, favorites, likes, rating, rating_count, first_visible,
+          latest_visible, visible_est, finished, offline, upcoming, heat_d1, fav_d1, heat_d7, fav_d7, updated_at)
+        VALUES (@gkey, @title, @names, @lead_id, @latest_id, @type, @tags, @intro, @novel, @seasons_found, @seasons_released,
+          @seasons_official, @total_episodes, @latest_episodes, @heat, @favorites, @likes, @rating, @rating_count, @first_visible,
+          @latest_visible, @visible_est, @finished, @offline, @upcoming, @heat_d1, @fav_d1, @heat_d7, @fav_d7, @now)
+        ON CONFLICT(gkey) DO UPDATE SET
+          title = excluded.title, names = excluded.names, lead_id = excluded.lead_id, latest_id = excluded.latest_id,
+          type = excluded.type, tags = excluded.tags, intro = excluded.intro, novel = excluded.novel,
+          seasons_found = excluded.seasons_found, seasons_released = excluded.seasons_released,
+          seasons_official = excluded.seasons_official, total_episodes = excluded.total_episodes,
+          latest_episodes = excluded.latest_episodes, heat = excluded.heat, favorites = excluded.favorites,
+          likes = excluded.likes, rating = excluded.rating, rating_count = excluded.rating_count,
+          first_visible = excluded.first_visible, latest_visible = excluded.latest_visible,
+          visible_est = excluded.visible_est, finished = excluded.finished, offline = excluded.offline, upcoming = excluded.upcoming,
+          heat_d1 = excluded.heat_d1, fav_d1 = excluded.fav_d1, heat_d7 = excluded.heat_d7, fav_d7 = excluded.fav_d7,
+          updated_at = excluded.updated_at
+      `).run(row);
+    });
     return row;
   }
 
