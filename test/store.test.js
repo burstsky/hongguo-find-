@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Store } = require('../src/db');
 const { Api } = require('../src/api');
+const { DEFAULTS } = require('../src/config');
 const { bjDay, dayAdd } = require('../src/util');
 
 const GROUP = '7674554522668108824';
@@ -44,7 +45,7 @@ function api(store) {
     crawler: { discoverGroup: async () => ({}), fetchDetail: async () => ({}), detailStats: {}, apiOffUntil: {} },
     scheduler: { status: () => ({}) },
     http: { status: () => ({}) },
-    config: { crawlEnabled: false, site: 'https://hongguoduanju.com' }
+    config: { ...DEFAULTS, crawlEnabled: false }
   });
 }
 
@@ -118,6 +119,10 @@ test('短剧大全：多季合并、搜季名、按总集数筛选', () => {
   assert.equal(a.scan({ tag: '爱情' }).total, 1);
   assert.equal(a.scan({ online: '4-7' }).items.map(i => i.title).join(), '再婚关系'); // 上线第 4 天
   assert.equal(a.scan({ online: '8-14' }).items.map(i => i.title).join(), '满院亲戚全是上古大妖'); // 最新一季上线第 13 天
+  store.markOffline('7712756416481610777', NOW);
+  store.recomputeGroup('s:7712756416481610777', NOW);
+  assert.equal(a.scan({}).total, 2); // 默认含已下架
+  assert.equal(a.scan({ offline: '0' }).items.map(i => i.title).join(), '满院亲戚全是上古大妖');
 });
 
 test('短剧大全：显示全部标签、多题材同时命中、自定义总集数', () => {
@@ -199,4 +204,18 @@ test('系列详情接口返回分季明细', async () => {
   assert.equal(r.group.seasons.length, 9);
   assert.equal(r.group.seasons[8].label, '第9季');
   assert.equal(r.series.episodes, 160);
+});
+
+test('封面 key：详情/列表写入，空值不覆盖，接口返回 CDN 缩略图地址', () => {
+  const store = new Store(':memory:');
+  const id = '7712756416481610777';
+  const key = '29fdd9359c5ebca2ad2f748464b054f9';
+  store.upsertFromDetail({ id, name: '再婚关系', episodes: 69, firstVisible: Math.floor(NOW / 1000) - DAY_SEC, tags: [], cast: [], related: [], cover: key }, NOW);
+  store.upsertFromList({ id, name: '再婚关系', cover: null }, { now: NOW });
+  assert.equal(store.getSeries(id).cover, key);
+  store.recomputeGroup(`s:${id}`, NOW);
+  const url = `${DEFAULTS.coverCdn}/novel-pic/${key}~tplv-shrink:${DEFAULTS.coverWidth}:0.webp`;
+  const item = api(store).scan({}).items[0];
+  assert.equal(item.cover, url);
+  assert.equal(item.seasons[0].cover, url);
 });

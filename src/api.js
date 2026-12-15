@@ -19,7 +19,6 @@ const SORTS = {
   seasons: 'g.seasons_found DESC, g.heat DESC NULLS LAST'
 };
 const ONLINE_RANGES = { '1-3': [1, 3], '4-7': [4, 7], '8-14': [8, 14], '15-30': [15, 30], '31-60': [31, 60], '61-365': [61, 365], '366-': [366, 100000] };
-const EPISODE_RANGES = { '1-100': [1, 100], '101-300': [101, 300], '301-600': [301, 600], '601-1000': [601, 1000], '1001-': [1001, 1e9] };
 const MAX_EPISODES = 1e9;
 
 /** 北京时间某天 0 点对应的 unix 秒 */
@@ -34,7 +33,6 @@ function escapeLike(text) {
 function parseEpisodeFilter(value) {
   const raw = String(value ?? '').trim().replace(/\s*集$/, '');
   if (!raw) return null;
-  if (EPISODE_RANGES[raw]) return EPISODE_RANGES[raw];
   const text = raw.replace(/\s+/g, '');
   let match;
   if ((match = /^(\d+)\+$/.exec(text))) {
@@ -130,7 +128,7 @@ class Api {
       SELECT e.rank, e.id, e.metric, e.metric_text, e.heat AS e_heat, e.favorites AS e_fav, e.likes AS e_likes, e.rating AS e_rating,
         e.rating_count AS e_rc, e.shares AS e_shares, e.episodes AS e_eps, e.status_tags,
         s.name, s.type, s.episodes, s.episodes_total, s.episode_text, s.finished, s.first_visible, s.id_time, s.intro, s.tags,
-        s.actors, s.novel, s.next_season, s.group_id, s.group_official, s.season_no, s.offline, s.upcoming, s.rank_label,
+        s.actors, s.novel, s.next_season, s.group_id, s.group_official, s.season_no, s.offline, s.upcoming, s.rank_label, s.cover,
         g.gkey, g.title AS g_title, g.seasons_found, g.seasons_official, g.seasons_released, g.total_episodes
       FROM rank_entries e
       LEFT JOIN series s ON s.id = e.id
@@ -219,6 +217,7 @@ class Api {
         daysPlus: s.plus,
         id: r.id,
         name: r.name || '',
+        cover: this.coverUrl(r.cover),
         type: r.type,
         typeName: TYPE_NAMES[r.type] || '',
         episodes: r.e_eps ?? r.episodes,
@@ -299,7 +298,8 @@ class Api {
     const store = this.store;
     const where = [];
     const args = {};
-    if (params.offline !== '1') where.push('g.offline = 0');
+    // 默认包含已下架，offline=0 时排除
+    if (params.offline === '0') where.push('g.offline = 0');
     // 预约中、还没上线的剧默认不显示（状态选“待上线”时只看它们）
     where.push(params.status === 'upcoming' ? 'g.upcoming = 1' : 'g.upcoming = 0');
     const q = String(params.q || '').trim().slice(0, 60);
@@ -355,7 +355,7 @@ class Api {
     const groupIds = rows.filter(r => r.gkey.startsWith('g:')).map(r => r.gkey.slice(2));
     const singleIds = rows.filter(r => r.gkey.startsWith('s:')).map(r => r.gkey.slice(2));
     const members = new Map();
-    const cols = 'id, name, season_no, episodes, first_visible, id_time, offline, group_id, group_official, heat';
+    const cols = 'id, name, season_no, episodes, first_visible, id_time, offline, group_id, group_official, heat, cover';
     if (groupIds.length) {
       for (const m of store.prep(`SELECT ${cols} FROM series WHERE group_id IN (SELECT value FROM json_each(@ids))`).all({ ids: JSON.stringify(groupIds) })) {
         const key = `g:${m.group_id}`;
@@ -373,6 +373,14 @@ class Api {
     return { total, page, size, pages: Math.ceil(total / size), sort: sortKey, items, deltaDay: store.getMeta('deltas:day', null) };
   }
 
+  officialUrl(id) {
+    return `${this.config.site}/detail?series_id=${id}`;
+  }
+
+  coverUrl(key) {
+    return key ? `${this.config.coverCdn}/novel-pic/${key}~tplv-shrink:${this.config.coverWidth}:0.webp` : null;
+  }
+
   groupView(g, members, nowMs = Date.now()) {
     const nowSec = nowMs / 1000;
     const seasons = orderSeasons(members.filter(m => m.name), g.title).map(m => ({
@@ -387,7 +395,9 @@ class Api {
       favorites: m.favorites ?? null,
       rating: m.rating ?? null,
       finished: m.finished ?? null,
-      verified: m.detail_at === undefined ? undefined : Boolean(m.detail_at)
+      verified: m.detail_at === undefined ? undefined : Boolean(m.detail_at),
+      officialUrl: this.officialUrl(m.id),
+      cover: this.coverUrl(m.cover)
     }));
     const multi = g.gkey.startsWith('g:') && ((g.seasons_found || 0) > 1 || (g.seasons_official || 0) > 1);
     return {
@@ -396,6 +406,8 @@ class Api {
       multi,
       latestId: g.latest_id,
       leadId: g.lead_id,
+      // 系列封面取最新一季（季序靠后）中有封面的那一季
+      cover: seasons.findLast(x => x.cover)?.cover ?? null,
       type: g.type,
       typeName: TYPE_NAMES[g.type] || '',
       tags: splitTags(g.tags),
@@ -474,6 +486,7 @@ class Api {
       series: {
         id: row.id,
         name: row.name,
+        cover: this.coverUrl(row.cover),
         type: row.type,
         typeName: TYPE_NAMES[row.type] || '',
         episodes: row.episodes,
@@ -497,7 +510,7 @@ class Api {
         offline: row.offline,
         upcoming: row.upcoming,
         detailAt: row.detail_at,
-        officialUrl: `${this.config.site}/detail?series_id=${row.id}`
+        officialUrl: this.officialUrl(row.id)
       },
       group,
       upcoming,

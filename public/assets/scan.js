@@ -1,14 +1,14 @@
 /* 短剧大全页：多季合并 */
 (function () {
   'use strict';
-  const { esc, wan, delta, int, api, renderHeader } = HG;
+  const { esc, thumb, wan, delta, int, api, renderHeader } = HG;
   renderHeader('scan');
   const $ = id => document.getElementById(id);
 
   const OPTIONS = {
     type: [['', '全部'], ['comic', '漫剧'], ['real', '真人短剧'], ['ai', 'AI短剧'], ['unknown', '未分类']],
     online: [['', '全部'], ['1-3', '1–3 天'], ['4-7', '4–7 天'], ['8-14', '8–14 天'], ['15-30', '15–30 天'], ['31-60', '31–60 天'], ['61-365', '61 天–1 年'], ['366-', '1 年以上']],
-    episodes: [['', '全部'], ['1-100', '≤100 集'], ['101-300', '101–300 集'], ['301-600', '301–600 集'], ['601-1000', '601–1000 集'], ['1001-', '1000 集以上']],
+    episodes: [['', '全部'], ['0-300', '0–300 集'], ['301-600', '301–600 集'], ['601-1000', '601–1000 集']],
     multi: [['', '全部'], ['1', '多季'], ['0', '单季']],
     novel: [['', '全部'], ['1', '有原著'], ['0', '无原著']],
     status: [['', '全部'], ['finished', '已完结'], ['ongoing', '连载中'], ['upcoming', '待上线']]
@@ -29,7 +29,7 @@
     subGenreQuery = '';
     $('q').value = state.q;
     $('sort').value = state.sort;
-    $('offline').checked = state.offline === '1';
+    $('offline').checked = state.offline !== '0';
     const subGenreSearch = $('subgenre-search');
     if (subGenreSearch) subGenreSearch.value = '';
   }
@@ -121,6 +121,7 @@
     const dl = useD7 ? '近 7 天' : '日增';
     return `
       <article class="card no-rank">
+        ${thumb(item.cover, `/series?id=${item.latestId}`)}
         <div>
           <div class="title-line"><h2 class="title"><a href="/series?id=${item.latestId}">${esc(item.title)}</a></h2>${badges}</div>
           <div class="meta">${parts.join('')}</div>
@@ -240,7 +241,7 @@
     load(true);
   });
   $('offline').addEventListener('change', () => {
-    state.offline = $('offline').checked ? '1' : '';
+    state.offline = $('offline').checked ? '' : '0';
     state.page = '';
     load(true);
   });

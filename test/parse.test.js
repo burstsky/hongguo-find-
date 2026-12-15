@@ -71,3 +71,11 @@ test('站点地图', () => {
   assert.equal(rows[0].lastmod, Date.parse('2026-12-11T14:18:07+08:00'));
   assert.equal(rows[1].lastmod, null);
 });
+
+test('封面地址 → 图片 key（签名地址与无签名地址）', () => {
+  const key = '29fdd9359c5ebca2ad2f748464b054f9';
+  assert.equal(p.coverKey(`https://p3-reading-sign.fqnovelpic.com/novel-pic/${key}~tplv-81nmtwyey9-superreso-aifit:1200:0.image?lk3s=253f70db&x-expires=1802486096&x-signature=x`), key);
+  assert.equal(p.coverKey(`https://p3-novel.byteimg.com/novel-pic/${key.toUpperCase()}~tplv-shrink:640:0.image`), key);
+  assert.equal(p.coverKey(''), null);
+  assert.equal(p.coverKey('https://example.com/a.png'), null);
+});

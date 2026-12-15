@@ -1,7 +1,7 @@
 /* 排行榜页 */
 (function () {
   'use strict';
-  const { esc, wan, delta, int, api, params, setParams, seasonsText, renderHeader } = HG;
+  const { esc, thumb, wan, delta, int, api, params, setParams, seasonsText, renderHeader } = HG;
   renderHeader('rank');
 
   const $ = id => document.getElementById(id);
@@ -124,8 +124,9 @@
     ].join('');
     const top = it.rank <= 3 ? `top${it.rank}` : '';
     return `
-      <article class="card">
+      <article class="card with-thumb">
         <div class="rank-col"><div class="rank-no ${top}">${it.rank}</div>${moveBadge(it)}</div>
+        ${thumb(it.cover, `/series?id=${it.id}`)}
         <div>
           <div class="title-line"><h2 class="title"><a href="/series?id=${it.id}">${esc(it.name || it.id)}</a></h2>${badges}</div>
           <div class="meta">${parts.join('')}</div>

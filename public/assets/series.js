@@ -1,7 +1,7 @@
 /* 单剧 / 系列详情页 */
 (function () {
   'use strict';
-  const { esc, wan, int, date, api, params, renderHeader } = HG;
+  const { esc, thumb, wan, int, date, api, params, renderHeader } = HG;
   renderHeader('');
   const main = document.getElementById('main');
   const id = params().id;
@@ -53,8 +53,8 @@
 
     const seasonRows = seasons.map(x => `
       <tr class="${x.id === s.id ? 'current' : ''}">
-        <td>${esc(x.label)}</td>
-        <td class="name"><a href="/series?id=${x.id}">${esc(x.name)}</a>${x.verified === false ? ' <span class="badge gray">待核实</span>' : ''}</td>
+        <td><a href="/series?id=${x.id}" title="查看本站该季详情">${esc(x.label)}</a></td>
+        <td class="name"><a href="${esc(x.officialUrl)}" target="_blank" rel="noopener noreferrer" title="打开红果官网该季详情页">${esc(x.name)}</a>${x.verified === false ? ' <span class="badge gray">待核实</span>' : ''}</td>
         <td class="r num">${x.upcoming ? '待上线' : `${int(x.episodes)} 集`}</td>
         <td class="num">${date(x.firstVisible)}</td>
         <td class="r num">${wan(x.heat)}</td>
@@ -64,8 +64,13 @@
 
     main.innerHTML = `
       <section class="hero">
-        <div class="title-line"><h1>${esc(multi ? g.title : s.name)}</h1>${badges}</div>
-        ${multi ? `<div class="meta"><span>当前查看：${esc(s.name)}</span></div>` : ''}
+        <div class="hero-head">
+          ${thumb(s.cover)}
+          <div>
+            <div class="title-line"><h1>${esc(multi ? g.title : s.name)}</h1>${badges}</div>
+            ${multi ? `<div class="meta"><span>当前查看：${esc(s.name)}</span></div>` : ''}
+          </div>
+        </div>
         <div class="big-total">
           <div class="box main"><div class="k">${multi ? '全系列总集数' : '总集数'}</div><div class="v">${int(multi ? g.totalEpisodes : s.episodes)}<small style="font-size:14px"> 集</small></div></div>
           ${multi ? `<div class="box"><div class="k">已上线季数</div><div class="v">${released.length}${g.seasonsOfficial ? `<small style="font-size:14px"> / 官网 ${g.seasonsOfficial}</small>` : ''}</div></div>` : ''}
@@ -75,7 +80,7 @@
         ${completeness}
         <div class="jobs-actions">
           <button class="btn" id="refresh">刷新数据</button>
-          <a class="btn" style="line-height:32px" href="${esc(s.officialUrl)}" target="_blank" rel="noopener noreferrer">红果官网详情页 ↗</a>
+          <a class="btn official" style="line-height:32px" href="${esc(s.officialUrl)}" target="_blank" rel="noopener noreferrer">红果官网详情页 ↗</a>
         </div>
         ${data.fetchError ? `<div class="error">实时获取失败：${esc(data.fetchError)}（显示的是本地已有数据）</div>` : ''}
       </section>

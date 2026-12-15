@@ -1,6 +1,7 @@
 'use strict';
 /**
- * 红果官网页面解析。只读取页面里内嵌的 JSON 数据，绝不执行页面脚本，也不下载任何图片。
+ * 红果官网页面解析。只读取页面里内嵌的 JSON 数据，绝不执行页面脚本，也不下载任何图片
+ * （封面只记录图片 key，由浏览器直接从红果图片 CDN 加载缩略图）。
  *
  *  - 详情页 /detail?series_id=…  → window._ROUTER_DATA.loaderData.detail_page
  *      seriesDetail（集数、上线时间、标签、season_info.series_group_id）
@@ -104,6 +105,14 @@ function strList(list) {
   return Array.isArray(list) ? list.map(x => String(x ?? '').trim()).filter(Boolean) : [];
 }
 
+/**
+ * 封面地址 → 图片 key。详情页给的是带签名、约 60 天过期的地址，列表页给的是无签名地址，
+ * 两者都形如 …/novel-pic/<key>~tplv-…，只保存 key，展示时再拼无签名的缩略图地址。
+ */
+function coverKey(url) {
+  return /\/novel-pic\/([0-9a-f]{16,64})~/i.exec(String(url || ''))?.[1].toLowerCase() || null;
+}
+
 function castOf(celebrities) {
   return Array.isArray(celebrities) ? celebrities.map(c => String(c?.nickname || '').trim()).filter(Boolean) : [];
 }
@@ -157,6 +166,7 @@ function parseDetail(html, expectId) {
     episodesTotal: ep.total,
     episodeText: sd.episode_right_text || null,
     finished: ep.finished,
+    cover: coverKey(sd.series_cover),
     firstVisible: firstVisible && firstVisible > 0 ? firstVisible : null,
     intro: sd.series_intro || null,
     tags: strList(sd.tags),
@@ -228,6 +238,7 @@ function parseRank(html) {
       shares: parseCount(it.shareText),
       intro: it.description || null,
       episodes: it.reservationOnly ? null : toInt(it.episodeCount),
+      cover: coverKey(it.cover),
       paid: it.isPaid ? 1 : 0
     });
   }
@@ -265,6 +276,7 @@ function parseCategory(html) {
       episodesTotal: ep.total,
       episodeText: x.episode_right_text || null,
       finished: ep.finished,
+      cover: coverKey(x.series_cover),
       intro: x.series_intro || null,
       tags: strList(x.tags),
       cast: castOf(x.celebrities),
@@ -312,7 +324,7 @@ function parseSearchResult(json) {
 }
 
 module.exports = {
-  decodeHtml, readRouterData, fnScripts, parseCount, parseRating,
+  decodeHtml, readRouterData, fnScripts, parseCount, parseRating, coverKey,
   parseDetail, parseRank, parseCategory, parseSitemapIndex, parseSitemap, parseSearchResult,
   TYPE_LABELS, CATEGORY_TYPES
 };

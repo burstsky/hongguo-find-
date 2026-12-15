@@ -1,10 +1,18 @@
-/* 公共工具：请求、格式化、顶栏。页面不加载任何图片。 */
+/* 公共工具：请求、格式化、顶栏、缩略图。 */
 (function () {
   'use strict';
   const TYPE_NAMES = { comic: '漫剧', real: '真人短剧', ai: 'AI短剧' };
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  }
+
+  /** 封面缩略图：直接引用红果图片 CDN，不带 Referer；没有封面时显示同尺寸占位 */
+  function thumb(url, href) {
+    const img = url
+      ? `<img class="thumb" src="${esc(url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+      : '<span class="thumb empty"></span>';
+    return href ? `<a class="thumb-link" href="${esc(href)}">${img}</a>` : img;
   }
 
   /** 8048万 / 1.2亿 / 9527 */
@@ -92,5 +100,5 @@
     }).catch(() => {});
   }
 
-  window.HG = { TYPE_NAMES, esc, wan, delta, int, date, rating, api, params, setParams, seasonsText, renderHeader };
+  window.HG = { TYPE_NAMES, esc, thumb, wan, delta, int, date, rating, api, params, setParams, seasonsText, renderHeader };
 })();

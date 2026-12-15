@@ -71,6 +71,8 @@ h1 { font-size: 24px; margin: 4px 0 6px; letter-spacing: .5px; }
 .search input:focus, .toolbar select:focus, .tag-input:focus { outline: 2px solid rgba(229, 38, 47, .25); border-color: var(--brand); }
 .btn { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .btn:hover { border-color: #d0d4da; }
+.btn.official { background: #e8f7ee; border-color: #b7e4c7; color: #1e7a46; }
+.btn.official:hover { background: #d9f2e3; border-color: #9fd8b4; }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 .search .btn { height: 42px; padding: 0 22px; border-radius: 10px; font-size: 15px; }
 .btn[disabled] { opacity: .5; cursor: default; }
@@ -79,7 +81,13 @@ h1 { font-size: 24px; margin: 4px 0 6px; letter-spacing: .5px; }
 /* ---------------- 卡片 ---------------- */
 .list { display: flex; flex-direction: column; gap: 10px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); display: grid; grid-template-columns: 52px 1fr; gap: 0 12px; }
-.card.no-rank { grid-template-columns: 1fr; }
+.card.no-rank { grid-template-columns: 72px 1fr; }
+.card.with-thumb { grid-template-columns: 52px 72px 1fr; }
+.thumb { display: block; width: 72px; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 6px; background: var(--chip); }
+.thumb-link { align-self: start; }
+.hero-head { display: flex; gap: 16px; align-items: flex-start; }
+.hero-head .thumb { width: 96px; flex: none; }
+.hero-head > div { min-width: 0; flex: 1; }
 .rank-col { text-align: center; padding-top: 2px; }
 .rank-no { font-size: 24px; font-weight: 800; line-height: 1.1; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .rank-no.top1 { color: #e5262f; } .rank-no.top2 { color: #f0662a; } .rank-no.top3 { color: #f39b1d; }
@@ -182,6 +190,9 @@ footer { text-align: center; color: var(--muted); font-size: 12px; padding: 20px
   .site-header .inner { gap: 10px; }
   .brand small, .header-meta { display: none; }
   .card { grid-template-columns: 40px 1fr; padding: 12px; }
+  .card.no-rank { grid-template-columns: 56px 1fr; }
+  .card.with-thumb { grid-template-columns: 40px 56px 1fr; }
+  .thumb { width: 56px; }
   .rank-no { font-size: 20px; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-row .label { flex-basis: 44px; }

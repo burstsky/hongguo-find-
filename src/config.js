@@ -14,6 +14,9 @@ const DEFAULTS = {
   port: 8686,
   dataDir: path.join(ROOT, 'data'),
   site: 'https://hongguoduanju.com',
+  // 缩略图：浏览器直接从红果图片 CDN 加载（无签名地址可按宽度缩放），本站不下载、不存储图片
+  coverCdn: 'https://p3-novel.byteimg.com',
+  coverWidth: 180,
   userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
 
   // ---- 全局限速（所有任务共用，自适应）----
