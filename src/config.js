@@ -31,6 +31,8 @@ const DEFAULTS = {
   adaptiveRate: true,           // false = 固定按上限速度跑
   maxConcurrency: 128,          // 同时进行的请求数上限（单页响应约 1~2 秒，40 次/秒约需 60 个并发）
   requestTimeoutMs: 20000,
+  adminUsername: 'admin',
+  adminPasswordHash: '',
 
   // ---- 任务 ----
   crawlEnabled: true,
@@ -84,6 +86,8 @@ function loadConfig(argv = process.argv.slice(2)) {
   if (process.env.HG_HOST) env.host = process.env.HG_HOST;
   if (process.env.HG_DATA) env.dataDir = path.resolve(process.env.HG_DATA);
   if (process.env.HG_RPS) env.maxRequestsPerSecond = Number(process.env.HG_RPS);
+  if (process.env.HG_ADMIN_USERNAME) env.adminUsername = process.env.HG_ADMIN_USERNAME;
+  if (process.env.HG_ADMIN_PASSWORD_HASH) env.adminPasswordHash = process.env.HG_ADMIN_PASSWORD_HASH;
   const config = {
     ...DEFAULTS,
     ...fromFile,

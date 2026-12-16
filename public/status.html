@@ -6,16 +6,52 @@
   <title>数据状态 · 红果短剧情报站</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="/assets/proxies.css?v=9">
 </head>
 <body>
   <header id="site-header"></header>
   <main>
     <h1>数据状态</h1>
     <p class="lead">后台抓取进度。全量补库（官网站点地图里的全部剧集）按限速逐步进行，首次需要数天；榜单与分类列表每天更新，不受影响。</p>
+    <details class="panel" id="proxy-panel" hidden>
+      <summary><strong>代理池</strong> <span id="proxy-summary"></span></summary>
+      <p id="proxy-pool-check" role="status">定时任务开始前会检测直连和全部代理，并按延迟排序</p>
+      <div id="proxy-auth" hidden>
+        <form id="proxy-login" class="proxy-login">
+          <label>管理员账号
+            <input id="proxy-username" name="username" autocomplete="username" maxlength="64" required>
+          </label>
+          <label>密码
+            <input id="proxy-password" name="password" type="password" autocomplete="current-password"
+              maxlength="256" required>
+          </label>
+          <button class="btn primary" type="submit">登录</button>
+        </form>
+      </div>
+      <div class="proxy-checks" id="proxy-admin-controls" hidden>
+        <button id="proxy-use-pool" class="btn primary" type="button" disabled>使用代理池</button>
+        <button id="proxy-check-all" class="btn" type="button" disabled>全部检测</button>
+        <button id="proxy-logout" class="btn" type="button">退出登录</button>
+        <span id="proxy-progress" role="status">检测轮询未开始</span>
+      </div>
+      <p id="proxy-readonly" hidden>当前为只读状态。管理员登录后可新增、检测、切换和删除代理。</p>
+      <ul id="proxy-list"></ul>
+      <fieldset id="proxy-edit-controls" aria-label="抓取连接" hidden>
+        <form id="proxy-add">
+          <label for="proxy-input">批量添加代理</label>
+          <span id="proxy-hint">每行一个 HTTP 或 HTTPS 地址，不含账号、密码或订阅路径</span>
+          <textarea id="proxy-input" rows="3" required autocomplete="off" spellcheck="false"
+            aria-describedby="proxy-hint" placeholder="127.0.0.1:7890&#10;https://proxy.example.com:8443"></textarea>
+          <button class="btn primary" type="submit">批量添加</button>
+        </form>
+      </fieldset>
+      <div id="proxy-message" role="status"></div>
+    </details>
     <div class="grid-2" id="panels"><div class="loading">加载中…</div></div>
   </main>
   <footer>每 5 秒自动刷新</footer>
   <script src="/assets/common.js"></script>
-  <script src="/assets/status.js"></script>
+  <script src="/assets/status.js?v=9"></script>
+  <script src="/assets/proxies.js?v=9"></script>
 </body>
 </html>

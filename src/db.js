@@ -20,6 +20,9 @@ const { sqlValue, joinTags, splitTags, idTimeSec } = require('./util');
 
 /** 失败重试：最多 10 次；第 n 次等待 30 秒 × 2^(n-1)，±20% 抖动，最长 6 小时 */
 const MAX_ATTEMPTS = 10;
+const QUEUE_LEASE_MS = 10 * 60e3;
+// 旧租约完成时，不能删除或退避刚刚提优、重新领取的任务。
+const QUEUE_MATCH = 'id = @id AND (@leaseUntil IS NULL OR (next_try = @leaseUntil AND priority = @priority))';
 function retryDelay(attempts, random = Math.random) {
   const base = Math.min(6 * 3600e3, 30e3 * 2 ** Math.max(0, attempts - 1));
   return Math.round(base * (0.8 + random() * 0.4));
@@ -270,10 +273,13 @@ class Store {
     }
   }
 
-  getMeta(key, fallback = null) {
+  getMeta(key, fallback = null, { strict = false } = {}) {
     const row = this.prep('SELECT value FROM meta WHERE name = @name').get({ name: key });
     if (!row) return fallback;
-    try { return JSON.parse(row.value); } catch { return fallback; }
+    try { return JSON.parse(row.value); } catch (error) {
+      if (strict) throw new Error(`配置 ${key} 不是有效的 JSON`, { cause: error });
+      return fallback;
+    }
   }
 
   setMeta(key, value) {
@@ -339,6 +345,11 @@ class Store {
   /** 来自榜单 / 分类列表的数据（不含上线时间与系列编号） */
   upsertFromList(item, { typeSrc = 3, castOverride = false, now = Date.now() } = {}) {
     const name = String(item.name || item.title || '').trim();
+    // 列表会把 offline 重置为 0，先保留之前排入封面队列的下架复核任务。
+    this.prep(`
+      UPDATE detail_queue SET reason = 'recheck' WHERE id = @id AND reason = 'cover'
+        AND EXISTS (SELECT 1 FROM series WHERE id = @id AND offline = 1)
+    `).run({ id: String(item.id) });
     this.prep(`
       INSERT INTO series (id, name, base_title, base_key, season_no, id_time, type, type_src, episodes, episodes_total,
         episode_text, finished, intro, tags, actors, record_no, heat, rating, rating_count, likes, favorites, shares, paid, cover,
@@ -516,21 +527,59 @@ class Store {
     `).run({ id: String(id), priority, reason, now, seq: -(idTimeSec(id) || 0) });
   }
 
-  /** 取出一批待抓取编号，并“租用”10 分钟防止重复领取 */
-  leaseQueue(limit, now = Date.now(), minPriority = 0) {
+  /**
+   * 还没有封面 key 的剧，全部排进详情页队列（一次性补抓封面）。
+   * 包含已标记下架的剧（含从没抓到过剧名的）：旧版本会把反爬验证页误判成下架，重抓一次即可纠正；
+   * 真下架的会再次得到 404，状态不变。
+   * 不含预约中的剧：上线前详情页是 404，拿不到封面。
+   */
+  enqueueMissingCovers(priority, now = Date.now()) {
     return this.tx(() => {
-      const rows = this.prep(`
-        SELECT id, priority, reason, attempts FROM detail_queue
-        WHERE priority >= @minp AND next_try <= @now ORDER BY priority DESC, seq ASC LIMIT @limit
-      `).all({ now, limit, minp: minPriority });
-      const lease = this.prep('UPDATE detail_queue SET next_try = @until WHERE id = @id');
-      for (const row of rows) lease.run({ id: row.id, until: now + 600000 });
-      return rows;
+      const ids = this.prep('SELECT id FROM series WHERE cover IS NULL AND upcoming = 0').all();
+      for (const { id } of ids) this.enqueue(id, priority, 'cover', now);
+      return ids.length;
     });
   }
 
-  queueDone(id) {
-    this.prep('DELETE FROM detail_queue WHERE id = @id').run({ id: String(id) });
+  /** 取出一批待抓取编号，并“租用”10 分钟防止重复领取 */
+  leaseQueue(limit, now = Date.now(), minPriority = 0) {
+    return this.tx(() => {
+      const pending = this.prep(`
+        SELECT id, priority, reason, attempts, @until AS leaseUntil FROM detail_queue
+        WHERE priority >= @minp AND next_try <= @now ORDER BY priority DESC, seq ASC LIMIT @limit
+      `);
+      const fulfilled = this.prep(`
+        SELECT 1 FROM series WHERE id = @id AND offline = 0 AND detail_at IS NOT NULL AND cover IS NOT NULL
+      `);
+      const lease = this.prep('UPDATE detail_queue SET next_try = @until WHERE id = @id');
+      const jobs = [];
+      while (jobs.length < limit) {
+        const rows = pending.all({ now, until: now + QUEUE_LEASE_MS, limit: limit - jobs.length, minp: minPriority });
+        if (!rows.length) break;
+        for (const row of rows) {
+          if (row.reason === 'cover' && fulfilled.get(row)) {
+            this.queueDone(row.id);
+            continue;
+          }
+          lease.run({ id: row.id, until: row.leaseUntil });
+          jobs.push(row);
+        }
+      }
+      return jobs;
+    });
+  }
+
+  queueDone(id, job) {
+    this.prep(`DELETE FROM detail_queue WHERE ${QUEUE_MATCH}`).run({ ...job, id: String(id) });
+  }
+
+  /** 上游要求验证或已暂停，保留单剧重试预算。未发出的任务保持原来的顺序及错误记录。 */
+  queueDefer(job, pausedUntil, error, now = Date.now()) {
+    const next = Math.max(pausedUntil, now + retryDelay(1));
+    return this.prep(`
+      UPDATE detail_queue SET next_try = @next, seq = COALESCE(@seq, seq), last_error = COALESCE(@error, last_error)
+      WHERE ${QUEUE_MATCH}
+    `).run({ ...job, next, seq: error ? this.tailSeq(now) : null, error }).changes;
   }
 
   /**
@@ -538,10 +587,10 @@ class Store {
    * 第 n 次失败等待 30 秒 × 2^(n-1)（±20% 随机抖动，最长 6 小时）；连续失败 MAX_ATTEMPTS 次后移出队列，
    * 等站点地图/榜单/分类下次再遇到它时重新加入。
    */
-  queueRetry(id, attempts, now = Date.now(), error = '') {
-    if (attempts > MAX_ATTEMPTS) return this.queueDone(id);
-    this.prep('UPDATE detail_queue SET attempts = @attempts, next_try = @next, seq = @seq, last_error = @error WHERE id = @id')
-      .run({ id: String(id), attempts, next: now + retryDelay(attempts), seq: this.tailSeq(now), error: String(error).slice(0, 200) });
+  queueRetry(id, attempts, now = Date.now(), error = '', job) {
+    if (attempts > MAX_ATTEMPTS) return this.queueDone(id, job);
+    return this.prep(`UPDATE detail_queue SET attempts = @attempts, next_try = @next, seq = @seq, last_error = @error WHERE ${QUEUE_MATCH}`)
+      .run({ ...job, id: String(id), attempts, next: now + retryDelay(attempts), seq: this.tailSeq(now), error: String(error).slice(0, 200) }).changes;
   }
 
   /** 队尾序号：当前毫秒数（总大于新剧的负序号），同一毫秒内递增 */

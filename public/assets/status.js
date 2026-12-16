@@ -4,9 +4,9 @@
   const { esc, int, api, renderHeader } = HG;
   renderHeader('status');
   const panels = document.getElementById('panels');
-  const PRIORITY = { 100: '用户打开', 95: '用户打开（同系列）', 92: '热播榜', 91: '补季候选', 90: '其它榜单', 75: '相关作品', 60: '分类列表', 50: '新剧（站点地图）', 20: '资料更新', 10: '老剧补库' };
+  const PRIORITY = { 100: '用户打开', 95: '用户打开（同系列）', 92: '热播榜', 91: '补季候选', 90: '其它榜单', 75: '相关作品', 60: '分类列表', 50: '新剧（站点地图）', 20: '资料更新', 15: '补封面及下架复核', 10: '老剧补库' };
   const JOBS = { rank: '抓取榜单', category: '抓取分类列表', sitemap: '同步站点地图', deltas: '计算日增' };
-  const KINDS = { server: '5xx', throttle: '限流', timeout: '超时', network: '网络' };
+  const KINDS = { server: '5xx', throttle: '限流', challenge: '验证页', denied: '拒绝访问', invalid: '响应异常', timeout: '超时', network: '网络' };
 
   const line = (k, v) => `<div class="stat-line"><span>${esc(k)}</span><span class="num">${v}</span></div>`;
   const time = ms => (ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : '—');
@@ -41,6 +41,8 @@
         ${line('已抓详情页', `${int(c.detailed)}（${pct(c.detailed, universe).toFixed(1)}%）`)}
         <div class="bar"><i style="width:${pct(c.detailed, universe)}%"></i></div>
         ${eta !== null && remaining ? line('按当前速度补完全部还需', `约 ${eta} 小时`) : ''}
+        ${line('已有封面（在架）', `${int(c.covers)}（${pct(c.covers, c.seriesOnline).toFixed(1)}%）`)}
+        <div class="bar"><i style="width:${pct(c.covers, c.seriesOnline)}%"></i></div>
         ${line('榜单记录天数', int(c.rankDays))}
         ${line('指标快照天数', int(c.statDays))}
         ${line('日增计算日期', esc(s.deltaDay || '—'))}
@@ -51,10 +53,12 @@
         <div class="bar"><i style="width:${pct(rate.targetRps, rate.ceiling)}%"></i></div>
         ${line('近 1 分钟实际速度', `${h.currentRps} 次/秒`)}
         ${line('响应时间中位数', `${int(rate.medianLatencyMs)} 毫秒`)}
-        ${line('近 100 次错误率', `${rate.windowErrorRate ?? 0}%`)}
+        ${line('详情页错误率（最近至多 100 次）', rate.errorRates?.detail == null ? '—' : `${rate.errorRates.detail}%`)}
         ${rate.lastChange ? line('最近一次降速', `${clock(rate.lastChange.at)} ${rate.lastChange.from}→${rate.lastChange.to}（${esc(rate.lastChange.reason)}）`) : ''}
         ${rate.holdUntil ? line('暂缓提速到', clock(rate.holdUntil)) : ''}
         ${h.pausedUntil ? line('整体暂停到', time(h.pausedUntil)) : ''}
+        ${h.detailPausedUntil ? line('详情页受限，暂停到', time(h.detailPausedUntil)) : ''}
+        ${h.detailRecovering ? line('详情页恢复中', '逐个请求') : ''}
         ${st ? line('上次速度测试', `${time(st.at)}：最快 ${st.passed ?? '—'} 次/秒，推荐 ${st.recommended}`) : line('速度测试', '可运行 npm run speedtest')}
       </section>
       <section class="panel">
@@ -83,6 +87,7 @@
           ${Object.entries(JOBS).map(([job, name]) => `<button class="btn" data-job="${job}" ${sched.enabled ? '' : 'disabled'}>立即${esc(name)}</button>`).join('')}
         </div>
       </section>`;
+    document.dispatchEvent(new CustomEvent('hg:status', { detail: s }));
   }
 
   async function refresh() {

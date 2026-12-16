@@ -23,11 +23,13 @@ if (major < 22 || (major === 22 && minor < 13)) {
 const { loadConfig } = require('./src/config');
 const { openStore } = require('./src/db');
 const { HttpClient } = require('./src/http');
+const { ProxySettings } = require('./src/proxies');
 const { Crawler, DetailWorker } = require('./src/crawler');
 const { Scheduler } = require('./src/scheduler');
 const { Api } = require('./src/api');
 const { createWebServer } = require('./src/web');
 const { speedTest } = require('./src/speedtest');
+const { AdminAuth } = require('./src/admin-auth');
 const { spawn } = require('node:child_process');
 
 /** 启动后自动打开浏览器（--open） */
@@ -49,11 +51,29 @@ function log(message) {
 async function main() {
   const config = loadConfig();
   const store = openStore(config.dataDir);
+  const proxies = new ProxySettings(store, { log, checkTarget: config.site });
   // 从上次稳定运行的速度起步（自适应限速会继续向上限逼近）
-  const http = new HttpClient(config, log, { startRps: store.getMeta('http:rate', null) });
+  const http = new HttpClient(config, log, {
+    request: (url, options) => proxies.request(url, options),
+    beginProxyRequest: () => proxies.beginRequest(),
+    reportProxyResult: (source, result) => proxies.reportResult(source, result),
+    startRps: store.getMeta('http:rate', null),
+    detailPause: store.getMeta('http:detailPause'),
+    saveDetailPause: state => store.setMeta('http:detailPause', state)
+  });
   const crawler = new Crawler({ store, http, config, log });
   const worker = new DetailWorker(crawler, { workers: config.detailWorkers, log });
-  const scheduler = new Scheduler({ crawler, worker, store, config, http, log });
+  const scheduler = new Scheduler({
+    crawler,
+    worker,
+    store,
+    config,
+    http,
+    beforeJob: (_job, onProgress) => proxies.runPoolCheck({
+      onProgress
+    }),
+    log
+  });
 
   if (config.once) {
     const job = config.once;
@@ -71,12 +91,18 @@ async function main() {
     process.stdout.write('\n');
     log(`完成：${JSON.stringify(result)}`);
     http.close();
+    await proxies.close();
     store.close();
     return;
   }
 
-  const api = new Api({ store, crawler, scheduler, http, config });
-  const server = createWebServer({ api, scheduler, crawler, config, log });
+  const api = new Api({ store, crawler, scheduler, http, config, proxyStatus: () => proxies.publicStatus() });
+  const adminAuth = new AdminAuth({
+    username: config.adminUsername,
+    passwordHash: config.adminPasswordHash
+  });
+  log(adminAuth.configured ? '管理员登录已开启' : '管理员登录未配置，代理池管理将保持关闭');
+  const server = createWebServer({ api, scheduler, crawler, config, proxies, adminAuth, log });
   server.listen(config.port, config.host, () => {
     const host = config.host === '0.0.0.0' ? '127.0.0.1' : config.host;
     const url = `http://${host}:${config.port}/`;
@@ -97,6 +123,7 @@ async function main() {
     log('正在退出…');
     scheduler.stop();
     http.close();
+    proxies.close().catch(error => log(`关闭网络连接失败：${error.message}`));
     server.close();
     setTimeout(() => {
       store.close();

@@ -1,6 +1,10 @@
 .git
 data
 node_modules
+.env
+.env.*
+!.env.example
+!.env.admin.example
 test
 config.json
 *.log

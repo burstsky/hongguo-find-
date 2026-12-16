@@ -14,7 +14,11 @@
     "crawl:rank": "node --no-warnings server.js --once rank",
     "crawl:category": "node --no-warnings server.js --once category",
     "crawl:sitemap": "node --no-warnings server.js --once sitemap",
-    "speedtest": "node --no-warnings server.js --once speedtest"
+    "speedtest": "node --no-warnings server.js --once speedtest",
+    "admin:hash-password": "node scripts/hash-admin-password.js"
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "dependencies": {
+    "undici": "7.30.5"
+  }
 }

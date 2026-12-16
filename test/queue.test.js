@@ -98,6 +98,118 @@ test('详情页工作线程：503 挪到队尾退避，404 记为下架，成功
   assert.equal(crawler.detailStats.requeued, 1);
 });
 
+test('空队列的 96 个线程共用一次检查，3 秒到期能取到新任务', () => {
+  const now = Date.now();
+  let scans = 0;
+  const store = { leaseQueue() { return ++scans === 1 ? [] : [{ id: NEW }]; } };
+  const worker = new DetailWorker({ store, config: { backfillEnabled: true } }, { workers: 96 });
+  for (let i = 0; i < worker.workers; i++) assert.equal(worker.next(now + i), null);
+  assert.equal(worker.next(now + 2999), null);
+  assert.equal(scans, 1);
+  assert.equal(worker.next(now + 3000).id, NEW);
+  assert.equal(scans, 2);
+});
+
+test('详情恢复期 96 个工作线程只领取一条，解除恢复后允许并行', async () => {
+  const store = new Store(':memory:');
+  const http = { detailPause: { until: Date.now() - 1 } };
+  const crawler = new Crawler({ store, http, config: { backfillEnabled: true } });
+  for (const key of [NEW, MID, OLD]) store.enqueue(key, 60, 'category');
+  const worker = new DetailWorker(crawler, { workers: 96 });
+  let finish;
+  crawler.fetchDetail = () => new Promise(resolve => { finish = resolve; });
+  worker.start();
+  try {
+    assert.equal(worker.inflight, 1);
+    assert.equal(store.prep('SELECT COUNT(*) AS n FROM detail_queue WHERE next_try > 0').get().n, 1);
+    http.detailPause = null;
+    assert.equal(worker.next().id, MID);
+  } finally {
+    worker.stop();
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(worker.inflight, 0);
+});
+
+test('详情暂停不预租，验证页和未发出的请求不消耗单剧重试预算', async () => {
+  const store = new Store(':memory:');
+  const until = Date.now() + 300e3;
+  const http = { detailPausedUntil: until };
+  const crawler = new Crawler({ store, http, config: { backfillEnabled: true } });
+  const worker = new DetailWorker(crawler, { workers: 2 });
+  for (const key of [NEW, MID, OLD]) store.enqueue(key, 60, 'category');
+  store.prep('UPDATE detail_queue SET attempts = @n').run({ n: MAX_ATTEMPTS });
+  const read = key => store.prep('SELECT * FROM detail_queue WHERE id = @id').get({ id: key });
+  assert.equal(worker.next(), null);
+  assert.equal(read(NEW).next_try, 0);
+  http.detailPausedUntil = 0;
+  const sent = [];
+  crawler.fetchDetail = async key => {
+    sent.push(key);
+    await Promise.resolve();
+    http.detailPausedUntil = until;
+    if (key === NEW) throw new HttpError('验证页', 200, 'challenge');
+    throw new HttpError('已暂停', 503, 'paused');
+  };
+  worker.start();
+  await new Promise(resolve => setImmediate(resolve));
+  worker.stop();
+  assert.deepEqual(sent, [NEW, MID]);
+  assert.equal(crawler.detailStats.failed, 1);
+  assert.equal(crawler.detailStats.requeued, 2);
+  assert.equal(read(OLD).next_try, 0);
+  for (const key of sent) {
+    assert.equal(read(key).attempts, MAX_ATTEMPTS);
+    assert.ok(read(key).next_try >= http.detailPausedUntil);
+  }
+  assert.equal(read(NEW).last_error, '验证页');
+  assert.ok(read(NEW).seq > 0);
+  assert.equal(read(MID).last_error, null);
+  assert.ok(read(MID).seq < 0);
+});
+
+test('旧的补封面请求不能覆盖刚提优或重新领取的任务', () => {
+  const store = new Store(':memory:');
+  const now = Date.now();
+  store.enqueue(NEW, 15, 'cover');
+  const [job] = store.leaseQueue(1, now);
+  store.enqueue(NEW, 95, 'user');
+  const [urgent] = store.leaseQueue(1, now);
+  store.queueDefer(job, now + 3600e3, '验证页');
+  store.queueRetry(NEW, 1, now, '失败', job);
+  store.queueDone(NEW, job);
+  const [renewed] = store.leaseQueue(1, urgent.leaseUntil);
+  assert.equal(renewed.priority, 95);
+  assert.equal(renewed.attempts, 0);
+  store.queueDone(NEW, urgent);
+  assert.equal(store.prep('SELECT next_try FROM detail_queue').get().next_try, renewed.leaseUntil);
+});
+
+test('详情页暂停不阻塞榜单，单次验证页不在本轮重试，全局暂停停止派发', async () => {
+  const calls = [];
+  const http = {
+    detailPausedUntil: Date.now() + 300e3,
+    async get(path) {
+      calls.push(path);
+      if (path === '/verify') throw new HttpError('验证页', 200, 'challenge');
+      if (path === '/stop') {
+        this.pausedUntil = Date.now() + 300e3;
+        throw new HttpError('已暂停', 503, 'paused');
+      }
+      return { status: 200 };
+    }
+  };
+  const crawler = new Crawler({ http, config: { jobConcurrency: 1, jobRetryDelays: [1] } });
+  const task = path => ({ path, handle: () => {} });
+  const result = await crawler.runQueue([task('/verify'), task('/rank')]);
+  assert.equal(result.done, 1);
+  assert.deepEqual(result.failed, [{ path: '/verify', error: '验证页' }]);
+  await assert.rejects(crawler.runQueue([task('/stop'), task('/skip')]), { kind: 'paused' });
+  await assert.rejects(crawler.runQueue([task('/skip')]), { kind: 'paused' });
+  assert.deepEqual(calls, ['/verify', '/rank', '/stop']);
+});
+
 test('定时任务：失败页面放到本轮最后，退避后重试；不可重试的错误直接跳过', async () => {
   const order = [];
   let failOnce = true;

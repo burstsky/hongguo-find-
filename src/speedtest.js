@@ -110,7 +110,13 @@ async function speedTest({ store, crawler, http, config, log = console.log, leve
   let cursor = 0;
   const take = () => jobs[cursor++] || null;
   // 测试用独立客户端：不做自适应、不限速，速率由测试自己按时间表控制
-  const probe = new HttpClient({ ...config, maxRequestsPerSecond: 1000, adaptiveRate: false, maxConcurrency: 1024, requestTimeoutMs: 15000 }, () => {});
+  const probe = new HttpClient({
+    ...config, maxRequestsPerSecond: 1000, adaptiveRate: false, maxConcurrency: 1024, requestTimeoutMs: 15000
+  }, undefined, {
+    request: http.request,
+    beginProxyRequest: http.beginProxyRequest,
+    reportProxyResult: http.reportProxyResult
+  });
 
   const results = [];
   let passed = null;

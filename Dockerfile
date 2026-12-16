@@ -3,7 +3,10 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production TZ=Asia/Shanghai
 
-COPY package.json server.js ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+COPY server.js ./
+COPY scripts ./scripts
 COPY src ./src
 COPY public ./public
 

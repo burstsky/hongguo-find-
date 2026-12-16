@@ -33,9 +33,42 @@ test('详情页：系列编号、已上线季数、原著、相关作品', () =>
   assert.throws(() => p.parseDetail(detailHtml(), '123456789'), /不匹配/);
 });
 
-test('详情页不存在时返回 null', () => {
-  assert.equal(p.parseDetail('<html>404</html>', '7716102616635149374'), null);
+test('详情页不存在时返回 null；没有页面数据时报错而不是当成下架', () => {
+  assert.throws(() => p.parseDetail('<html>404</html>', '7716102616635149374'), /没有页面数据/);
   assert.equal(p.parseDetail('<script>window._ROUTER_DATA = {"loaderData":{"detail_page":{"isSuccess":false,"seriesDetail":{}}}}</script>'), null);
+});
+
+test('详情页：空路由、未知路由或矛盾的失败信息不能证明下架', () => {
+  assert.throws(() => p.parseDetail('<script>window._ROUTER_DATA = {}</script><script src="TTGCaptcha.js"></script>'), /详情页/);
+  const missing = { isSuccess: false, seriesDetail: {} };
+  for (const router of [
+    {},
+    { loaderData: {} },
+    { loaderData: { unrelated: missing } },
+    { loaderData: { detail_page: missing }, errors: { detail_page: '加载失败' } },
+    { loaderData: { detail_page: { isSuccess: false, seriesDetail: { series_id: '123456' } } } }
+  ]) {
+    assert.throws(() => p.parseDetail(`window._ROUTER_DATA = ${JSON.stringify(router)}`), /详情页/);
+  }
+});
+
+test('详情页：仅提供编号和剧名的精简详情有效', () => {
+  const seriesDetail = { series_id: '7716102616635149374', series_name: '测试剧' };
+  const router = { loaderData: { detail_page: { seriesDetail } } };
+  const detail = p.parseDetail(`window._ROUTER_DATA = ${JSON.stringify(router)}`, seriesDetail.series_id);
+  assert.equal(detail.name, seriesDetail.series_name);
+  assert.equal(detail.cover, null);
+});
+
+test('详情页：缺失详情、无效编号和空剧名不能覆盖已有记录', () => {
+  for (const seriesDetail of [
+    undefined, null, [], {}, { series_id: 'abc' }, { series_id: ['123456'], series_name: '测试' },
+    { series_id: Number.MAX_SAFE_INTEGER + 1, series_name: '测试' },
+    { series_id: '123456', series_name: ' ' }
+  ]) {
+    const router = { loaderData: { detail_page: { isSuccess: true, seriesDetail } } };
+    assert.throws(() => p.parseDetail(`window._ROUTER_DATA = ${JSON.stringify(router)}`), /详情页/);
+  }
 });
 
 test('榜单页', () => {

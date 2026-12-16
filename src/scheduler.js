@@ -85,12 +85,13 @@ function dailyJobDue(lastRun, value, now = Date.now()) {
 }
 
 class Scheduler {
-  constructor({ crawler, worker, store, config, http = null, log = () => {} }) {
+  constructor({ crawler, worker, store, config, http = null, beforeJob = async () => {}, log = () => {} }) {
     this.crawler = crawler;
     this.worker = worker;
     this.http = http;
     this.store = store;
     this.config = config;
+    this.beforeJob = beforeJob;
     this.log = log;
     this.queue = [];
     this.current = null;
@@ -119,6 +120,7 @@ class Scheduler {
     const now = Date.now();
     // 记住当前稳定运行的速度，下次启动直接从这里开始
     if (this.http) this.store.setMeta('http:rate', this.http.rate.current);
+    if (this.http?.pausedUntil > now) return;
     const rank = this.lastRun('rank');
     if (!rank || now - rank.finishedAt >= this.config.rankIntervalMinutes * 60000) this.run('rank');
 
@@ -129,6 +131,8 @@ class Scheduler {
     const sitemap = this.lastRun('sitemap');
     const sitemapSlot = dailyJobDue(sitemap, this.config.sitemapDailyAt, now);
     if (sitemapSlot) this.run('sitemap', { scheduleSlot: sitemapSlot.key });
+    // 暂停期间也能手动排队，即使本轮没有新增定时任务也要唤醒队列。
+    this.pump();
   }
 
   /** 加入任务队列（同名任务不重复排队） */
@@ -142,20 +146,28 @@ class Scheduler {
 
   async pump() {
     if (this.current || !this.queue.length) return;
-    const { job, options } = this.queue.shift();
     const startedAt = Date.now();
+    const index = this.http?.pausedUntil > startedAt ? this.queue.findIndex(q => q.job === 'deltas') : 0;
+    if (index < 0) return;
+    const [{ job, options }] = this.queue.splice(index, 1);
     this.current = { job, name: JOB_NAMES[job], startedAt, progress: '' };
     const onProgress = text => { if (this.current) this.current.progress = text; };
     let result;
     let error = null;
+    let paused = false;
     try {
+      if (job !== 'deltas') {
+        onProgress('检测直连与全部代理并按时延排序…');
+        await this.beforeJob(job, onProgress);
+      }
       if (job === 'rank') result = await this.crawler.crawlRanks({ onProgress });
       else if (job === 'category') result = await this.crawler.crawlCategories({ ...options, onProgress });
       else if (job === 'sitemap') result = await this.crawler.syncSitemap({ onProgress });
       else if (job === 'deltas') result = await this.crawler.computeDeltas();
     } catch (e) {
-      error = e.message;
-      this.log(`${JOB_NAMES[job]}失败：${e.message}`);
+      paused = e.kind === 'paused';
+      error = paused ? `暂停待续：${e.message}` : e.message;
+      this.log(`${JOB_NAMES[job]}${paused ? '' : '失败：'}${error}`);
     }
     const finishedAt = Date.now();
     const record = {
@@ -165,17 +177,19 @@ class Scheduler {
       startedAt,
       finishedAt,
       ok: !error,
+      paused,
       error,
       result
     };
-    // 失败的任务也记录时间，避免出错时每 30 秒重试一次
-    this.store.setMeta(`job:${job}`, record);
+    // 暂停只留历史，不消耗计划时段。普通失败仍记录时间，避免每 30 秒重试。
+    if (paused) this.queue.unshift({ job, options });
+    else this.store.setMeta(`job:${job}`, record);
     this.history = [record, ...this.history].slice(0, 30);
     this.store.setMeta('jobs:history', this.history);
     if (!error) this.log(`${JOB_NAMES[job]}完成（${Math.round((finishedAt - startedAt) / 1000)} 秒）${result ? ' ' + JSON.stringify(result) : ''}`);
     this.current = null;
     if ((job === 'rank' || job === 'category') && !error) this.run('deltas');
-    setImmediate(() => this.pump());
+    if (!paused || this.http?.pausedUntil > finishedAt) setImmediate(() => this.pump());
   }
 
   status() {

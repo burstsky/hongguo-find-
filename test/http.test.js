@@ -1,7 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { HttpClient, RateController, HttpError, isRetriable } = require('../src/http');
+const { HttpClient, RateController, HttpError, isRetriable, isChallengePage } = require('../src/http');
+const { Store } = require('../src/db');
+const { Crawler, DetailWorker } = require('../src/crawler');
 
 test('自适应限速：连续成功逐步提速，不超过上限', () => {
   const rc = new RateController({ ceiling: 12, start: 10, increaseEvery: 10 });
@@ -18,6 +20,15 @@ test('自适应限速：限流状态码立刻减半，并暂缓提速', () => {
   for (let i = 0; i < 50; i++) rc.record('ok', 1000);
   assert.equal(rc.rps, 20); // 暂缓期内不提速
   assert.match(rc.lastChange.reason, /限流/);
+});
+
+test('自适应限速：验证页会打断连续成功，降速后仍展示真实错误比例', () => {
+  const rc = new RateController({ start: 10, ceiling: 20 });
+  for (let i = 0; i < 99; i++) rc.record(i % 2 ? 'challenge' : 'ok', 100, 'detail');
+  assert.equal(rc.rps, 10);
+  rc.record('challenge', 100, 'detail');
+  assert.equal(rc.rps, 7);
+  assert.equal(rc.status().errorRates.detail, 50);
 });
 
 test('自适应限速：零星 500 不降速，某类页面错误率超过 8% 才降到 70%', () => {
@@ -89,6 +100,116 @@ test('HTTP：503/444 抛出可重试错误并计入统计，404 正常返回', (
   assert.equal(s.ok, 1);
   http.close();
 }));
+
+test('HTTP：200 的反爬验证页抛出可重试错误，不触发限流减半', () => withFetch(async () =>
+  new Response('<html><script>window.byted_acrawler.init({})</script></html>', { status: 200 }), async () => {
+  const http = new HttpClient({ ...config, adaptiveRate: true });
+  const before = http.rate.current;
+  await assert.rejects(http.get('/detail?series_id=1', { retries: 1 }), e => e.kind === 'challenge' && e.retriable);
+  assert.equal(http.status().challenge, 1);
+  assert.equal(http.rate.current, before);
+  assert.equal(isChallengePage('<title>验证码中间页</title><script>window.TTGCaptcha.init(options)</script>'), true);
+  assert.equal(isChallengePage('<script>window._ROUTER_DATA = {}; byted_acrawler</script>'), true);
+  assert.equal(isChallengePage('TTGCaptcha; _ROUTER_DATA = {"loaderData":{"detail_page":{"seriesDetail":{}}}}'), true);
+  assert.equal(isChallengePage('byted_acrawler; _ROUTER_DATA = {"loaderData":{"detail_page":{"seriesDetail":{"series_id":"123456"}}}}'), false);
+  http.close();
+}));
+
+test('仅详情验证频繁时暂停详情、退还等待请求，榜单正常，重启后保留暂停', () => withFetch(
+  async url => new Response(url.pathname === '/detail' ? 'TTGCaptcha' : '正常'), async () => {
+    let saved;
+    const http = new HttpClient(config, undefined, { saveDetailPause: value => { saved = value; } });
+    const results = await Promise.allSettled(Array.from({ length: 8 }, () => http.get('/detail')));
+    assert.deepEqual(results.map(r => r.reason.kind), [...Array(5).fill('challenge'), ...Array(3).fill('paused')]);
+    assert.equal(http.status().requests, 5);
+    assert.equal(http.status().errors, 5);
+    assert.equal(http.status().queued, 0);
+    assert.equal(http.status().pausedUntil, 0);
+    assert.equal(http.status().detailPausedUntil, saved.until);
+    assert.equal(saved.delay, 300000);
+    assert.equal(http.rate.rps, 1);
+    assert.equal((await http.get('/rank')).text, '正常');
+    http.close();
+    const resumed = new HttpClient(config, undefined, { detailPause: saved });
+    await assert.rejects(resumed.get('/detail'), e => e.kind === 'paused');
+    assert.equal(resumed.status().requests, 0);
+    resumed.close();
+  }
+));
+
+test('恢复期详情串行，重复验证延长暂停，正常连续响应才解除限制', () => withFetch(
+  async () => new Response('TTGCaptcha'), async () => {
+    let saved;
+    const http = new HttpClient({ ...config, minRequestsPerSecond: 1000, maxConcurrency: 10 }, undefined,
+      { detailPause: { until: Date.now() - 1, delay: 300000 }, saveDetailPause: value => { saved = value; } });
+    assert.equal(http.status().detailRecovering, true);
+    const results = await Promise.allSettled([http.get('/detail'), http.get('/detail')]);
+    assert.deepEqual(results.map(r => r.reason.kind), ['challenge', 'paused']);
+    assert.equal(saved.delay, 600000);
+    http.record('challenge', 1, '已在途', true, 'detail');
+    assert.equal(saved.delay, 600000);
+    assert.equal(http.status().challenge, 2);
+    http.close();
+    const recovered = new HttpClient(config, undefined,
+      { detailPause: { ...saved, until: Date.now() - 1 }, saveDetailPause: value => { saved = value; } });
+    for (let i = 0; i < 4; i++) recovered.record('ok', 100, null, true, 'detail');
+    assert.equal(recovered.status().detailRecovering, true);
+    recovered.record('ok', 100, null, true, 'detail');
+    assert.equal(saved, null);
+    assert.equal(recovered.status().detailRecovering, false);
+    recovered.close();
+  }
+));
+
+test('全站异常触发暂停，暂停期间的在途失败不会导致恢复首条再暂停', () => {
+  const http = new HttpClient(config);
+  for (let i = 0; i < 80; i++) http.record('server', 100, '503', true, 'detail');
+  assert.ok(http.status().pausedUntil > Date.now());
+  assert.equal(http.status().errors, 80);
+  assert.equal(http.rate.rps, 1);
+  http.pausedUntil = Date.now() - 1;
+  for (const r of http.recent) if (r.siteSample) r.t -= 300001;
+  http.record('server', 100, '503', true, 'detail');
+  assert.equal(http.status().pausedUntil, 0);
+  http.close();
+});
+
+test('恢复过程收到 401 保留任务，未派发的剧不丢失', () => withFetch(
+  async () => new Response('拒绝访问', { status: 401 }), async () => {
+    const store = new Store(':memory:');
+    const http = new HttpClient(config, undefined, { detailPause: { until: Date.now() - 1, delay: 300000 } });
+    const crawler = new Crawler({ store, http, config: { backfillEnabled: true } });
+    for (let i = 0; i < 5; i++) store.enqueue(String(123456 + i), 15, 'cover');
+    const worker = new DetailWorker(crawler, { workers: 5 });
+    worker.start();
+    await new Promise(resolve => setImmediate(resolve));
+    worker.stop();
+    assert.equal(http.status().ok, 0);
+    assert.equal(http.status().denied, 1);
+    assert.ok(http.status().detailPausedUntil > Date.now());
+    assert.equal(store.prep('SELECT COUNT(*) AS n FROM detail_queue WHERE attempts = 0').get().n, 5);
+    http.close();
+    store.close();
+  }
+));
+
+test('恢复期无效详情不会计作成功，也不会把已有剧集改成下架', () => withFetch(
+  async () => new Response('window._ROUTER_DATA = {}'), async () => {
+    const store = new Store(':memory:');
+    const http = new HttpClient({ ...config, minRequestsPerSecond: 1000 }, undefined,
+      { detailPause: { until: Date.now() - 1, delay: 300000 } });
+    const crawler = new Crawler({ store, http, config });
+    const id = '123456';
+    store.upsertFromList({ id, name: '测试剧' });
+    for (let i = 0; i < 5; i++) await assert.rejects(crawler.fetchDetail(id), e => e.kind === 'invalid');
+    assert.equal(http.status().ok, 0);
+    assert.equal(http.status().invalid, 5);
+    assert.equal(http.status().detailRecovering, true);
+    assert.equal(store.getSeries(id).offline, 0);
+    http.close();
+    store.close();
+  }
+));
 
 test('HTTP：名额紧张时，用户请求 > 定时任务 > 后台补库', () => withFetch(async url => {
   await new Promise(r => setTimeout(r, 5));

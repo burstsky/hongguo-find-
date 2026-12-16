@@ -20,6 +20,7 @@ const SORTS = {
 };
 const ONLINE_RANGES = { '1-3': [1, 3], '4-7': [4, 7], '8-14': [8, 14], '15-30': [15, 30], '31-60': [31, 60], '61-365': [61, 365], '366-': [366, 100000] };
 const MAX_EPISODES = 1e9;
+const COVER_PRIORITY = 15;
 
 /** 北京时间某天 0 点对应的 unix 秒 */
 function dayStartSec(day) {
@@ -62,12 +63,13 @@ function parseEpisodeFilter(value) {
 }
 
 class Api {
-  constructor({ store, crawler, scheduler, http, config }) {
+  constructor({ store, crawler, scheduler, http, config, proxyStatus = () => null }) {
     this.store = store;
     this.crawler = crawler;
     this.scheduler = scheduler;
     this.http = http;
     this.config = config;
+    this.proxyStatus = proxyStatus;
     this.countCache = { at: 0, value: null };
   }
 
@@ -79,6 +81,7 @@ class Api {
       series: one('SELECT COUNT(*) AS n FROM series'),
       seriesOnline: one("SELECT COUNT(*) AS n FROM series WHERE offline = 0 AND name <> ''"),
       detailed: one('SELECT COUNT(*) AS n FROM series WHERE detail_at IS NOT NULL'),
+      covers: one('SELECT COUNT(*) AS n FROM series WHERE cover IS NOT NULL AND offline = 0'),
       groups: one('SELECT COUNT(*) AS n FROM groups WHERE offline = 0'),
       multiSeason: one('SELECT COUNT(*) AS n FROM groups WHERE seasons_found > 1 AND offline = 0'),
       sitemap: one('SELECT COUNT(*) AS n FROM sitemap_ids'),
@@ -377,6 +380,11 @@ class Api {
     return `${this.config.site}/detail?series_id=${id}`;
   }
 
+  /** 一次性补抓封面（顺带复核已标记下架的剧）：排在日常更新（≥20）之后、老剧补全（10）之前 */
+  enqueueMissingCovers() {
+    return this.store.enqueueMissingCovers(COVER_PRIORITY);
+  }
+
   coverUrl(key) {
     return key ? `${this.config.coverCdn}/novel-pic/${key}~tplv-shrink:${this.config.coverWidth}:0.webp` : null;
   }
@@ -453,6 +461,9 @@ class Api {
         await withTimeout(this.crawler.fetchDetail(id, { reason: 'user' }), 25000);
       } catch (error) {
         fetchError = error.message;
+        if (!row && ['paused', 'challenge', 'denied', 'invalid'].includes(error.kind)) {
+          return { status: 503, error: fetchError };
+        }
       }
       row = store.getSeries(id);
     }
@@ -533,6 +544,7 @@ class Api {
       queueByPriority,
       retrying: { count: retrying.n, nextTry: retrying.next, maxAttempts: retrying.maxAttempts, latest: retryErrors },
       http: this.http.status(),
+      proxy: this.proxyStatus(),
       details: this.crawler.detailStats,
       apis: this.crawler.apiOffUntil,
       scheduler: this.scheduler.status(),

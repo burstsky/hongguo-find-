@@ -10,19 +10,43 @@
  *  - 不做原地重试：失败直接抛给调用方，由调用方把它放到队列最后并按退避时间再试，
  *    不让一个出错的页面占着名额反复请求。
  *  - 自动 gzip 解压（Node fetch 内置）、连接复用、保存站点 Cookie（ttwid）。从不请求图片。
+ *  - 验证页计入真实失败，不立即重试。详情页频繁要求验证时单独暂停，恢复期逐个检查结果。
  */
 const { sleep } = require('./util');
+const { readRouterData } = require('./parse');
 
 /** 限流信号：服务器明确拒绝或丢弃连接 */
 const THROTTLE_STATUS = new Set([429, 403, 444]);
+
+const CHALLENGE_MARKERS = ['byted_acrawler', 'TTGCaptcha'];
+const PAUSE_MS = 5 * 60000;
+const MAX_DETAIL_PAUSE_MS = 60 * 60000;
+const DETAIL_WINDOW = 10;
+const RECOVERY_SUCCESSES = 5;
+const SITE_MIN_SAMPLES = 40;
+
+/** 反爬验证页：只有验证脚本、没有页面数据 */
+function isChallengePage(text) {
+  if (!CHALLENGE_MARKERS.some(marker => text.includes(marker))) return false;
+  let data;
+  try {
+    data = readRouterData(text)?.loaderData;
+  } catch (error) {
+    if (error instanceof SyntaxError) return true;
+    throw error;
+  }
+  if (!data) return true;
+  if ('detail_page' in Object(data)) return !data.detail_page?.seriesDetail?.series_id;
+  return !Object.values(data).some(page => page && typeof page === 'object' && Object.keys(page).length);
+}
 
 class HttpError extends Error {
   constructor(message, status, kind = 'error') {
     super(message);
     this.name = 'HttpError';
     this.status = status;
-    this.kind = kind; // server | throttle | timeout | network | client
-    this.retriable = kind === 'server' || kind === 'throttle' || kind === 'timeout' || kind === 'network';
+    this.kind = kind; // server | throttle | challenge | paused | timeout | network | client
+    this.retriable = ['server', 'throttle', 'challenge', 'denied', 'invalid', 'timeout', 'network'].includes(kind);
   }
 }
 
@@ -70,28 +94,31 @@ class RateController {
     this.current = Math.max(this.floor, Math.round(this.current * factor * 10) / 10);
     this.holdUntil = Date.now() + holdMs;
     this.okSinceChange = 0;
-    this.windows.clear();
+    for (const window of this.windows.values()) window.samples = 0;
     this.lastChange = { at: Date.now(), from: before, to: this.current, reason };
     if (before !== this.current) this.log(`降速 ${before} → ${this.current} 次/秒（${reason}）`);
   }
 
   /**
-   * @param kind ok | notfound | throttle | server | timeout | network
+   * @param kind ok | notfound | throttle | challenge | server | timeout | network
    * @param latencyMs 响应时间
    * @param cls 页面类型（detail / category / rank / sitemap …），错误率按类型分开统计
    */
   record(kind, latencyMs, cls = 'all') {
     const ok = kind === 'ok' || kind === 'notfound';
-    let win = this.windows.get(cls);
-    if (!win) this.windows.set(cls, (win = []));
+    if (!this.windows.has(cls)) this.windows.set(cls, { results: [], samples: 0 });
+    const window = this.windows.get(cls);
+    const win = window.results;
+    window.samples++;
     win.push(ok);
     if (win.length > this.windowSize) win.shift();
+    if (!ok) this.okSinceChange = 0;
     if (!this.adaptive) return;
     if (kind === 'throttle') return this.decrease(0.5, '官网返回限流状态码', this.holdMs * 2);
     if (!ok) {
       const errors = win.filter(x => !x).length;
       // 窗口攒满（默认 100 次）才判断，避免开头几次偶发错误就误判
-      if (win.length >= this.windowSize && errors / win.length > this.maxErrorRate) {
+      if (window.samples >= this.windowSize && errors / win.length > this.maxErrorRate) {
         this.decrease(this.decreaseFactor, `${cls} 页近 ${win.length} 次失败 ${errors} 次`, this.holdMs);
       }
       return;
@@ -118,7 +145,7 @@ class RateController {
 
   status() {
     const errorRates = {};
-    for (const [cls, win] of this.windows) {
+    for (const [cls, { results: win }] of this.windows) {
       if (win.length) errorRates[cls] = Math.round((win.filter(x => !x).length / win.length) * 1000) / 10;
     }
     return {
@@ -137,8 +164,18 @@ class RateController {
 }
 
 class HttpClient {
-  constructor(config, log = () => {}, { startRps } = {}) {
+  constructor(config, log = () => {}, {
+    startRps,
+    detailPause,
+    saveDetailPause = () => {},
+    request = fetch,
+    beginProxyRequest = () => null,
+    reportProxyResult = () => {}
+  } = {}) {
     this.site = new URL(config.site);
+    this.request = request;
+    this.beginProxyRequest = beginProxyRequest;
+    this.reportProxyResult = reportProxyResult;
     this.userAgent = config.userAgent;
     this.timeoutMs = config.requestTimeoutMs || 20000;
     this.maxConcurrency = config.maxConcurrency || 64;
@@ -146,7 +183,7 @@ class HttpClient {
     this.rate = new RateController({
       ceiling: config.maxRequestsPerSecond || 40,
       floor: config.minRequestsPerSecond || 1,
-      start: startRps || config.startRequestsPerSecond || 10,
+      start: detailPause ? config.minRequestsPerSecond : (startRps || config.startRequestsPerSecond || 10),
       adaptive: config.adaptiveRate !== false,
       log
     });
@@ -156,9 +193,14 @@ class HttpClient {
     this.nextSlot = 0;
     this.cookies = new Map();
     this.pausedUntil = 0;
-    this.recent = []; // 最近 5 分钟的结果，用于熔断与速度统计
+    this.detailPause = detailPause || null;
+    this.saveDetailPause = saveDetailPause;
+    this.recoverySuccesses = 0;
+    this.activeDetails = 0;
+    this.detailResults = [];
+    this.recent = [];
     this.errorLog = [];
-    this.stats = { requests: 0, ok: 0, notFound: 0, errors: 0, server: 0, throttle: 0, timeout: 0, network: 0, bytes: 0, started: Date.now() };
+    this.stats = { requests: 0, ok: 0, notFound: 0, errors: 0, server: 0, throttle: 0, challenge: 0, timeout: 0, network: 0, bytes: 0, started: Date.now() };
     this.closed = false;
   }
 
@@ -168,11 +210,32 @@ class HttpClient {
     for (const w of this.waiting.splice(0)) w.reject(new Error('客户端已关闭'));
   }
 
+  get detailPausedUntil() {
+    return Math.max(this.pausedUntil, this.detailPause?.until || 0);
+  }
+
+  paused(cls) {
+    return Date.now() < (cls === 'detail' ? this.detailPausedUntil : this.pausedUntil);
+  }
+
+  pauseError() {
+    return new HttpError('官网访问暂时受限，请稍后再试', 503, 'paused');
+  }
+
+  rejectPaused() {
+    this.waiting = this.waiting.filter(job => {
+      if (!this.paused(job.cls)) return true;
+      job.reject(this.pauseError());
+      return false;
+    });
+  }
+
   /** 申请一个请求名额：prio 2 用户打开 > 1 定时任务 > 0 后台补库 */
-  acquire(prio = 0) {
+  acquire(prio, cls) {
     if (this.closed) return Promise.reject(new Error('客户端已关闭'));
+    if (this.paused(cls)) return Promise.reject(this.pauseError());
     return new Promise((resolve, reject) => {
-      this.waiting.push({ prio, resolve, reject });
+      this.waiting.push({ prio, cls, resolve, reject });
       this.pump();
     });
   }
@@ -181,7 +244,7 @@ class HttpClient {
     if (this.timer || this.closed) return;
     while (this.waiting.length && this.active < this.maxConcurrency) {
       const now = Date.now();
-      const at = Math.max(this.nextSlot, this.pausedUntil);
+      const at = this.nextSlot;
       if (at > now) {
         this.timer = setTimeout(() => {
           this.timer = null;
@@ -189,17 +252,23 @@ class HttpClient {
         }, at - now);
         return;
       }
-      let best = 0;
-      for (let i = 1; i < this.waiting.length; i++) if (this.waiting[i].prio > this.waiting[best].prio) best = i;
+      let best = -1;
+      for (const [i, job] of this.waiting.entries()) {
+        if (this.detailPause && this.activeDetails && job.cls === 'detail') continue;
+        if (best < 0 || job.prio > this.waiting[best].prio) best = i;
+      }
+      if (best < 0) return;
       const w = this.waiting.splice(best, 1)[0];
       this.active++;
+      if (w.cls === 'detail') this.activeDetails++;
       this.nextSlot = Math.max(now, this.nextSlot) + 1000 / this.rate.rps;
       w.resolve();
     }
   }
 
-  release() {
+  release(cls) {
     this.active--;
+    if (cls === 'detail') this.activeDetails--;
     this.pump();
   }
 
@@ -215,8 +284,45 @@ class HttpClient {
     }
   }
 
+  recordDetail(kind, now) {
+    const challenged = kind === 'challenge' || kind === 'denied';
+    if (this.detailPause) {
+      if (!challenged) {
+        this.recoverySuccesses = kind === 'ok' || kind === 'notfound' ? this.recoverySuccesses + 1 : 0;
+        if (this.recoverySuccesses >= RECOVERY_SUCCESSES) {
+          this.detailPause = null;
+          if (this.rate.adaptive) this.rate.decrease(0, '详情页恢复后低速起步', this.rate.holdMs);
+          this.saveDetailPause(null);
+          this.log('详情页已连续正常响应，恢复调度');
+        }
+        return;
+      }
+    } else {
+      this.detailResults.push({ t: now, challenged });
+      while (this.detailResults.length > DETAIL_WINDOW || now - this.detailResults[0].t > PAUSE_MS) this.detailResults.shift();
+      if (kind !== 'denied' && (!challenged || this.detailResults.filter(r => r.challenged).length < DETAIL_WINDOW / 2)) return;
+    }
+    const delay = this.detailPause ? Math.min(MAX_DETAIL_PAUSE_MS, this.detailPause.delay * 2) : PAUSE_MS;
+    this.detailPause = { until: now + delay, delay };
+    this.detailResults = [];
+    this.recoverySuccesses = 0;
+    this.slowStart('详情页访问受限');
+    this.saveDetailPause(this.detailPause);
+    this.log(`详情页访问受限（${kind}），暂停详情请求 ${delay / 60000} 分钟，保留待处理任务`);
+  }
+
+  slowStart(reason) {
+    if (this.rate.adaptive) this.rate.decrease(0, reason, this.rate.holdMs);
+    this.rejectPaused();
+  }
+
+  recordProxy(kind, latencyMs, message, feedback, cls, source, status) {
+    this.reportProxyResult(source, { kind, status });
+    this.record(kind, latencyMs, message, feedback, cls, { poolMode: source?.mode === 'pool' });
+  }
+
   /** 记录一次结果：统计、速度控制、熔断 */
-  record(kind, latencyMs, message, feedback = true, cls = 'all') {
+  record(kind, latencyMs, message, feedback = true, cls = 'all', { poolMode = false } = {}) {
     // 已知会被拒绝的实验性接口（官网搜索等）：不计入统计、不影响限速和熔断
     if (!feedback) {
       this.stats.probes = (this.stats.probes || 0) + 1;
@@ -224,8 +330,13 @@ class HttpClient {
     }
     const now = Date.now();
     const ok = kind === 'ok' || kind === 'notfound';
-    this.recent.push({ t: now, ok });
-    while (this.recent.length && now - this.recent[0].t > 300000) this.recent.shift();
+    // 代理池中的节点失败只说明该出口失败，不计入站点级熔断和限速。
+    const poolFailure = poolMode && !ok;
+    // 在途请求仍如实计数，但不让旧结果触发下一轮暂停。详情验证由独立窗口处理。
+    const siteSample = !poolFailure && !this.paused(cls) &&
+      !(cls === 'detail' && (kind === 'challenge' || kind === 'denied'));
+    this.recent.push({ t: now, ok, siteSample });
+    while (this.recent.length && now - this.recent[0].t >= PAUSE_MS) this.recent.shift();
     if (kind === 'ok') this.stats.ok++;
     else if (kind === 'notfound') this.stats.notFound++;
     else {
@@ -234,12 +345,16 @@ class HttpClient {
       this.errorLog.unshift({ t: now, kind, message });
       this.errorLog.length = Math.min(this.errorLog.length, 30);
     }
-    this.rate.record(kind, latencyMs, cls);
-    if (!ok) {
-      const failures = this.recent.filter(x => !x.ok).length;
-      if (this.recent.length >= 40 && failures / this.recent.length > 0.5 && now > this.pausedUntil) {
-        this.pausedUntil = now + 5 * 60000;
-        this.log(`官网连续请求失败（近 5 分钟 ${failures}/${this.recent.length}），暂停抓取 5 分钟`);
+    if (!poolFailure) this.rate.record(kind, latencyMs, cls);
+    if (this.paused(cls)) return;
+    if (!poolFailure && cls === 'detail') this.recordDetail(kind, now);
+    if (!ok && siteSample) {
+      const samples = this.recent.filter(x => x.siteSample && x.t >= this.pausedUntil);
+      const failures = samples.filter(x => !x.ok).length;
+      if (samples.length >= SITE_MIN_SAMPLES && failures / samples.length > 0.5) {
+        this.pausedUntil = now + PAUSE_MS;
+        this.slowStart('官网连续请求失败');
+        this.log(`官网连续请求失败（近 5 分钟 ${failures}/${samples.length}），暂停抓取 5 分钟`);
       }
     }
   }
@@ -257,22 +372,23 @@ class HttpClient {
       try {
         return await this.once(url, options);
       } catch (error) {
-        if (attempt >= retries || !isRetriable(error) || this.closed) throw error;
+        if (attempt >= retries || !isRetriable(error) || ['challenge', 'denied', 'invalid'].includes(error.kind) || this.closed) throw error;
         await sleep(1000 * (attempt + 1));
       }
     }
   }
 
-  async once(url, { accept = 'text/html,application/xhtml+xml', headers = {}, maxBytes = 12 * 1024 * 1024, priority = 0, feedback = true } = {}) {
-    await this.acquire(priority);
+  async once(url, { accept = 'text/html,application/xhtml+xml', headers = {}, maxBytes = 12 * 1024 * 1024, priority = 0, feedback = true, parse } = {}) {
     let target = new URL(url, this.site);
     const cls = target.pathname.split('/')[1] || 'home'; // detail / category / rank / sitemap / api …
+    await this.acquire(priority, cls);
+    const proxy = this.beginProxyRequest();
     const started = Date.now();
     try {
       for (let hop = 0; hop < 5; hop++) {
         if (target.origin !== this.site.origin) throw new HttpError(`拒绝跳转到站外地址 ${target.origin}`, 400, 'client');
         this.stats.requests++;
-        const res = await fetch(target, {
+        const res = await this.request(target, {
           method: 'GET',
           redirect: 'manual',
           signal: AbortSignal.timeout(this.timeoutMs),
@@ -283,7 +399,8 @@ class HttpClient {
             Referer: `${this.site.origin}/`,
             ...(this.cookies.size ? { Cookie: this.cookieHeader() } : {}),
             ...headers
-          }
+          },
+          ...(proxy?.dispatcher ? { dispatcher: proxy.dispatcher } : {})
         });
         this.storeCookies(res.headers);
         if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
@@ -293,18 +410,47 @@ class HttpClient {
         }
         const text = await res.text();
         const latency = Date.now() - started;
-        if (text.length > maxBytes) throw new HttpError('响应过大', 413, 'client');
+        if (text.length > maxBytes) {
+          this.recordProxy('invalid', latency, '响应超过大小限制', feedback, cls, proxy, 413);
+          throw new HttpError('响应过大', 413, 'invalid');
+        }
         this.stats.bytes += text.length;
+        // 404 是正常的“剧集已下架”业务结果，不轮转代理。
+        if (res.status === 404) {
+          this.recordProxy('notfound', latency, null, feedback, cls, proxy, res.status);
+          return { status: res.status, text, url: target.toString(), latency };
+        }
+        if (res.status === 401 || (cls === 'detail' && res.status === 403)) {
+          this.recordProxy('denied', latency, `HTTP ${res.status} ${target.pathname}`, feedback, cls, proxy, res.status);
+          throw new HttpError(`官网拒绝访问 HTTP ${res.status}`, res.status, 'denied');
+        }
         if (THROTTLE_STATUS.has(res.status)) {
-          this.record('throttle', latency, `HTTP ${res.status} ${target.pathname}`, feedback, cls);
+          this.recordProxy('throttle', latency, `HTTP ${res.status} ${target.pathname}`, feedback, cls, proxy, res.status);
           throw new HttpError(`官网限流 HTTP ${res.status}`, res.status, 'throttle');
         }
         if (res.status >= 500) {
-          this.record('server', latency, `HTTP ${res.status} ${target.pathname}`, feedback, cls);
+          this.recordProxy('server', latency, `官网返回 HTTP ${res.status}`, feedback, cls, proxy, res.status);
           throw new HttpError(`官网返回 HTTP ${res.status}`, res.status, 'server');
         }
-        this.record(res.status === 404 ? 'notfound' : 'ok', latency, null, feedback, cls);
-        return { status: res.status, text, url: target.toString(), latency };
+        if (isChallengePage(text)) {
+          this.recordProxy('challenge', latency, `验证页 ${target.pathname}`, feedback, cls, proxy, res.status);
+          throw new HttpError('官网返回反爬验证页', res.status, 'challenge');
+        }
+        if (res.status !== 200) {
+          this.recordProxy('invalid', latency, `HTTP ${res.status} ${target.pathname}`, feedback, cls, proxy, res.status);
+          throw new HttpError(`官网响应异常 HTTP ${res.status}`, res.status, 'invalid');
+        }
+        const result = { status: res.status, text, url: target.toString(), latency };
+        if (parse) {
+          try {
+            result.parsed = parse(text);
+          } catch (error) {
+            this.recordProxy('invalid', latency, error.message, feedback, cls, proxy, 502);
+            throw new HttpError(error.message, 502, 'invalid');
+          }
+        }
+        this.recordProxy('ok', latency, null, feedback, cls, proxy, res.status);
+        return result;
       }
       throw new HttpError('跳转次数过多', 508, 'client');
     } catch (error) {
@@ -312,10 +458,10 @@ class HttpClient {
       const timeout = error.name === 'TimeoutError' || error.name === 'AbortError';
       const kind = timeout ? 'timeout' : 'network';
       const message = timeout ? `请求超时 ${target.pathname}` : `网络错误 ${error.cause?.code || error.message}`;
-      this.record(kind, Date.now() - started, message, feedback, cls);
+      this.recordProxy(kind, Date.now() - started, message, feedback, cls, proxy, timeout ? 504 : 0);
       throw new HttpError(message, timeout ? 504 : 0, kind);
     } finally {
-      this.release();
+      this.release(cls);
     }
   }
 
@@ -336,9 +482,11 @@ class HttpClient {
       currentRps: Math.round((lastMinute.length / 60) * 100) / 100,
       rate: this.rate.status(),
       pausedUntil: this.pausedUntil > now ? this.pausedUntil : 0,
+      detailPausedUntil: this.detailPause?.until > now ? this.detailPause.until : 0,
+      detailRecovering: Boolean(this.detailPause && this.detailPausedUntil <= now),
       recentErrors: this.errorLog.slice(0, 10)
     };
   }
 }
 
-module.exports = { HttpClient, HttpError, RateController, isRetriable, THROTTLE_STATUS };
+module.exports = { HttpClient, HttpError, RateController, isRetriable, isChallengePage, THROTTLE_STATUS };

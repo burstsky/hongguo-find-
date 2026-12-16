@@ -128,15 +128,26 @@ function episodeInfo(raw) {
   };
 }
 
-/** 详情页 → 单季完整资料；页面不存在/下架返回 null */
+/**
+ * 详情页 → 单季完整资料；官网明确表示剧不存在/已下架时返回 null。
+ * 页面里根本没有数据（验证页、改版等）时抛错，由调用方重试，不能当成下架。
+ */
 function parseDetail(html, expectId) {
   const router = readRouterData(html);
-  const page = router?.loaderData && Object.values(router.loaderData).find(v => v && typeof v === 'object' && v.seriesDetail);
-  if (!page || page.isSuccess === false) return null;
-  const sd = page.seriesDetail || {};
-  const id = String(sd.series_id || '');
-  if (!/^\d{6,}$/.test(id)) return null;
+  if (!router) throw new Error('详情页没有页面数据（可能是验证页或官网改版）');
+  const page = router.loaderData?.detail_page;
+  const sd = page?.seriesDetail;
+  if (!sd || typeof sd !== 'object' || Array.isArray(sd)) throw new Error('详情页缺少剧集数据');
+  if (page.isSuccess === false) {
+    if (!router.errors && Object.keys(sd).length === 0) return null;
+    throw new Error('详情页加载失败，无法确认上下架状态');
+  }
+  const id = String(sd.series_id);
+  if ((typeof sd.series_id !== 'string' && !Number.isSafeInteger(sd.series_id)) || !/^\d{6,30}$/.test(id)) {
+    throw new Error('详情页剧集编号无效');
+  }
   if (expectId && id !== String(expectId)) throw new Error(`详情页剧集编号不匹配：${id} ≠ ${expectId}`);
+  if (typeof sd.series_name !== 'string' || !sd.series_name.trim()) throw new Error('详情页缺少剧名');
   const social = page.seriesSocialInfo || {};
   const ep = episodeInfo(sd.series_episode_info);
 
@@ -161,7 +172,7 @@ function parseDetail(html, expectId) {
   const cast = castOf(sd.celebrities);
   return {
     id,
-    name: String(sd.series_name || '').trim(),
+    name: sd.series_name.trim(),
     episodes: toInt(sd.episode_cnt),
     episodesTotal: ep.total,
     episodeText: sd.episode_right_text || null,

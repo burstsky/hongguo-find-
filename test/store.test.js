@@ -39,15 +39,21 @@ function seeded() {
   return store;
 }
 
-function api(store) {
+function api(store, proxyStatus = () => null) {
   return new Api({
     store,
     crawler: { discoverGroup: async () => ({}), fetchDetail: async () => ({}), detailStats: {}, apiOffUntil: {} },
     scheduler: { status: () => ({}) },
     http: { status: () => ({}) },
+    proxyStatus,
     config: { ...DEFAULTS, crawlEnabled: false }
   });
 }
+
+test('状态接口带出只读代理池快照', () => {
+  const snapshot = { mode: 'pool', active: 'p1', currentPosition: 1, total: 1, proxies: [] };
+  assert.deepEqual(api(seeded(), () => snapshot).status().proxy, snapshot);
+});
 
 test('9 季合并：总集数 = 各季集数之和', () => {
   const store = seeded();
@@ -218,4 +224,36 @@ test('封面 key：详情/列表写入，空值不覆盖，接口返回 CDN 缩�
   const item = api(store).scan({}).items[0];
   assert.equal(item.cover, url);
   assert.equal(item.seasons[0].cover, url);
+});
+
+test('补抓封面：无封面的剧（含已标记下架、不含预约中）排进队列，不降低已有优先级', () => {
+  const store = new Store(':memory:');
+  const add = (id, cover) => store.upsertFromDetail({ id, name: `剧${id}`, episodes: 10, firstVisible: Math.floor(NOW / 1000) - DAY_SEC, tags: [], cast: [], related: [], cover }, NOW);
+  add('7712756416481610001', null);
+  add('7712756416481610002', '29fdd9359c5ebca2ad2f748464b054f9');
+  add('7712756416481610003', null);
+  store.markOffline('7712756416481610003', NOW);
+  store.markOffline('7712756416481610004', NOW); // 从没抓到过剧名就被标记下架
+  store.upsertFromList({ id: '7712756416481610005', name: '预约剧', reservation: true }, { now: NOW });
+  store.enqueue('7712756416481610001', 92, 'rank', NOW);
+  assert.equal(store.enqueueMissingCovers(15, NOW), 3);
+  const queue = store.prep('SELECT id, priority FROM detail_queue ORDER BY id').all();
+  assert.deepEqual(queue.map(q => [q.id, q.priority]), [['7712756416481610001', 92], ['7712756416481610003', 15], ['7712756416481610004', 15]]);
+});
+
+test('在线列表补齐封面后只跳过已有详情的纯补图任务，保留下架复核、缺详情和日常更新', () => {
+  const store = new Store(':memory:');
+  const [ready, missing, offline, refresh, incomplete] = ['123456', '123457', '123458', '123459', '123460'];
+  const cover = '29fdd9359c5ebca2ad2f748464b054f9';
+  for (const id of [ready, missing, offline, refresh]) store.upsertFromDetail({ id, name: id }, NOW);
+  store.markOffline(offline, NOW);
+  store.upsertFromList({ id: incomplete, name: incomplete }, { now: NOW });
+  store.enqueueMissingCovers(15, NOW);
+  store.upsertFromList({ id: offline, name: offline }, { now: NOW });
+  for (const id of [ready, offline, refresh, incomplete]) store.upsertFromList({ id, name: id, cover }, { now: NOW });
+  store.enqueue(refresh, 90, 'rank', NOW);
+  const jobs = store.leaseQueue(10, NOW);
+  assert.deepEqual(jobs.map(job => job.id).sort(), [missing, offline, refresh, incomplete].sort());
+  assert.equal(jobs[0].reason, 'rank');
+  assert.equal(store.prep('SELECT COUNT(*) AS n FROM detail_queue').get().n, 4);
 });

@@ -60,9 +60,14 @@ class Crawler {
     let done = 0;
     let round = 0;
     for (;;) {
-      await new Promise(resolve => {
+      await new Promise((resolve, reject) => {
         let active = 0;
+        let paused;
         const next = () => {
+          if (paused || this.http.pausedUntil > Date.now()) {
+            if (active === 0) reject(paused || new HttpError('官网访问已暂停', 503, 'paused'));
+            return;
+          }
           if (!queue.length && active === 0) return resolve();
           while (active < concurrency && queue.length) {
             const task = queue.shift();
@@ -74,7 +79,8 @@ class Crawler {
                 if (Array.isArray(more) && more.length) queue.push(...more);
               })
               .catch(error => {
-                if (isRetriable(error)) deferred.push(task);
+                if (error.kind === 'paused') paused = error;
+                else if (isRetriable(error) && !['challenge', 'denied'].includes(error.kind)) deferred.push(task);
                 else {
                   failed.push({ path: task.path, error: error.message });
                   this.log(`${label}页面失败（不重试）${task.path}：${error.message}`);
@@ -110,7 +116,10 @@ class Crawler {
     id = String(id);
     if (!/^\d{6,30}$/.test(id)) throw new HttpError('无效的剧集编号', 400, 'client');
     const user = reason === 'user';
-    const res = await this.http.get(`/detail?series_id=${id}`, { priority: user ? PRIO.user : PRIO.background, retries: user ? 1 : 0 });
+    const res = await this.http.get(`/detail?series_id=${id}`, {
+      priority: user ? PRIO.user : PRIO.background, retries: user ? 1 : 0,
+      parse: text => parseDetail(text, id)
+    });
     return this.ingestDetail(id, res, reason);
   }
 
@@ -120,7 +129,7 @@ class Crawler {
     const store = this.store;
     if (res.status === 404) return this.offline(id, now);
     if (res.status !== 200) throw new HttpError(`详情页 HTTP ${res.status}`, res.status, res.status >= 500 ? 'server' : 'client');
-    const detail = parseDetail(res.text, id);
+    const detail = res.parsed === undefined ? parseDetail(res.text, id) : res.parsed;
     if (!detail) return this.offline(id, now);
     store.tx(() => {
       const oldKey = store.groupKeyOfId(id);
@@ -489,14 +498,16 @@ class Crawler {
  * 失败的剧立刻挪到同优先级队尾并退避，工作线程马上去抓下一部，不会卡住。
  */
 class DetailWorker {
+  static IDLE_POLL_MS = 3000;
+
   constructor(crawler, { workers = 64, log = () => {} } = {}) {
     this.crawler = crawler;
     this.store = crawler.store;
     this.workers = workers;
     this.log = log;
-    this.buffer = [];
     this.running = false;
     this.inflight = 0;
+    this.nextScanAt = 0;
   }
 
   start() {
@@ -509,12 +520,19 @@ class DetailWorker {
     this.running = false;
   }
 
-  next() {
-    if (!this.buffer.length) {
-      const minPriority = this.crawler.config.backfillEnabled ? 0 : 11;
-      this.buffer = this.store.leaseQueue(Math.max(20, this.workers * 2), Date.now(), minPriority);
-    }
-    return this.buffer.shift() || null;
+  get pausedUntil() {
+    const http = this.crawler.http;
+    return Math.max(http?.pausedUntil || 0, http?.detailPausedUntil || 0);
+  }
+
+  next(now = Date.now()) {
+    if (this.pausedUntil > now || this.nextScanAt > now) return null;
+    if (this.crawler.http?.detailPause && this.inflight) return null;
+    const minPriority = this.crawler.config.backfillEnabled ? 0 : 11;
+    const [job] = this.store.leaseQueue(1, now, minPriority);
+    // 每次空扫只允许一个工作线程查询数据库，其余线程等到同一个检查时间。
+    if (!job) this.nextScanAt = now + DetailWorker.IDLE_POLL_MS;
+    return job || null;
   }
 
   async loop() {
@@ -528,22 +546,27 @@ class DetailWorker {
         continue;
       }
       if (!job) {
-        await sleep(3000);
+        const remaining = this.nextScanAt - Date.now();
+        await sleep(remaining > 0 ? remaining : DetailWorker.IDLE_POLL_MS);
         continue;
       }
       this.inflight++;
       try {
         await this.crawler.fetchDetail(job.id, { reason: job.reason });
-        this.store.queueDone(job.id);
+        this.store.queueDone(job.id, job);
       } catch (error) {
         if (!this.running) break;
-        this.crawler.detailStats.failed++;
+        if (error.kind !== 'paused') this.crawler.detailStats.failed++;
+        if (['paused', 'challenge', 'denied'].includes(error.kind)) {
+          const message = error.kind === 'paused' ? null : error.message;
+          if (this.store.queueDefer(job, this.pausedUntil, message)) this.crawler.detailStats.requeued++;
+          continue;
+        }
         if (isRetriable(error)) {
           // 500/503/限流/超时等：挪到同优先级队尾，指数退避后再抓
-          this.store.queueRetry(job.id, job.attempts + 1, Date.now(), error.message);
-          this.crawler.detailStats.requeued++;
+          if (this.store.queueRetry(job.id, job.attempts + 1, Date.now(), error.message, job)) this.crawler.detailStats.requeued++;
         } else {
-          this.store.queueDone(job.id);
+          this.store.queueDone(job.id, job);
         }
       } finally {
         this.inflight--;
