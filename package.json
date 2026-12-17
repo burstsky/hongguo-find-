@@ -17,7 +17,7 @@
     "speedtest": "node --no-warnings server.js --once speedtest",
     "admin:hash-password": "node scripts/hash-admin-password.js"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {
     "undici": "7.30.5"
   }
