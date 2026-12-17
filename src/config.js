@@ -17,7 +17,7 @@ const DEFAULTS = {
   // 缩略图：浏览器直接从红果图片 CDN 加载（无签名地址可按宽度缩放），本站不下载、不存储图片
   coverCdn: 'https://p3-novel.byteimg.com',
   coverWidth: 180,
-  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+  userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
 
   // ---- 全局限速（所有任务共用，自适应）----
   // 2026-12-13 实测（详情页）：5~60 次/秒逐档冲击均无限流；以 40、60 次/秒为上限各持续跑 5~9 分钟，
@@ -29,8 +29,13 @@ const DEFAULTS = {
   startRequestsPerSecond: 10,   // 起步速度（之后会记住上次稳定运行的速度）
   minRequestsPerSecond: 1,      // 速度下限
   adaptiveRate: true,           // false = 固定按上限速度跑
-  maxConcurrency: 128,          // 同时进行的请求数上限（单页响应约 1~2 秒，40 次/秒约需 60 个并发）
+  maxConcurrency: 400,          // 同时进行的请求数上限（单页响应约 1.4~2 秒，200 次/秒约需 280~400 个并发）
   requestTimeoutMs: 20000,
+  flaresolverrUrl: '',
+  signatureProbePath: '',
+  proxyCheckPath: '',
+  poolChallengePauseThreshold: 12,
+  poolChallengeWindowMs: 120000,
   adminUsername: 'admin',
   adminPasswordHash: '',
 
@@ -40,7 +45,7 @@ const DEFAULTS = {
   categoryDailyAt: ['08:00', '20:00'], // 北京时间：分类列表每天两次
   sitemapDailyAt: ['08:00', '20:00'],  // 北京时间：站点地图每天两次
   categoryMaxPages: 34,         // 官网分类每个筛选最多 800 部（34 页）
-  detailWorkers: 96,            // 详情页并发名额（只是排队名额，真实速度由自适应限速决定）
+  detailWorkers: 360,           // 详情页并发名额（只是排队名额，真实速度由自适应限速决定）
   jobConcurrency: 6,            // 定时任务（榜单/分类/站点地图）同时抓几页
   jobRetryDelays: [15000, 60000, 240000], // 定时任务里失败的页面：本轮最后按 15 秒、1 分钟、4 分钟退避重试
   backfillEnabled: true,        // 是否按站点地图逐步补全全部老剧（60 万+ 部，需要数天）
@@ -86,6 +91,7 @@ function loadConfig(argv = process.argv.slice(2)) {
   if (process.env.HG_HOST) env.host = process.env.HG_HOST;
   if (process.env.HG_DATA) env.dataDir = path.resolve(process.env.HG_DATA);
   if (process.env.HG_RPS) env.maxRequestsPerSecond = Number(process.env.HG_RPS);
+  if (process.env.HG_FLARESOLVERR_URL) env.flaresolverrUrl = process.env.HG_FLARESOLVERR_URL;
   if (process.env.HG_ADMIN_USERNAME) env.adminUsername = process.env.HG_ADMIN_USERNAME;
   if (process.env.HG_ADMIN_PASSWORD_HASH) env.adminPasswordHash = process.env.HG_ADMIN_PASSWORD_HASH;
   const config = {
@@ -105,6 +111,8 @@ function loadConfig(argv = process.argv.slice(2)) {
   config.startRequestsPerSecond = clamp(config.startRequestsPerSecond, config.minRequestsPerSecond, config.maxRequestsPerSecond);
   config.detailWorkers = clamp(config.detailWorkers, 1, config.maxConcurrency);
   config.jobConcurrency = clamp(config.jobConcurrency, 1, 32);
+  config.poolChallengePauseThreshold = clamp(config.poolChallengePauseThreshold, 1, 1000);
+  config.poolChallengeWindowMs = clamp(config.poolChallengeWindowMs, 10000, 3600000);
   return config;
 }
 

@@ -2,10 +2,11 @@
 
 const { randomUUID } = require('node:crypto');
 const { Agent, ProxyAgent } = require('undici');
+const { isChallengePage } = require('./http');
 
 const KEY = 'http:proxies';
 const CHECK_TARGET = 'https://example.com/';
-const CHECK_TIMEOUT_MS = 5000;
+const CHECK_TIMEOUT_MS = 8000;
 const CHECK_CONCURRENCY = 8;
 const DIRECT_ID = 'direct';
 const MODES = new Set(['direct', 'fixed', 'pool']);
@@ -81,10 +82,11 @@ function validateState(raw) {
 }
 
 class ProxySettings {
-  constructor(store, { log = console.error, checkTarget = CHECK_TARGET } = {}) {
+  constructor(store, { log = console.error, checkTarget = CHECK_TARGET, cookieHeader = () => '' } = {}) {
     this.store = store;
     this.log = log;
     this.checkTarget = checkTarget;
+    this.cookieHeader = cookieHeader;
     const stored = store.getMeta(KEY, { mode: 'direct', active: null, proxies: [] }, { strict: true });
     // 不对损坏的配置自动改用直连，也不将非法地址交给客户端。
     this.current = validateState(stored);
@@ -141,8 +143,8 @@ class ProxySettings {
 
   /** 为一次抓取请求固定使用当时的队首，响应返回后据此判断是否轮转。 */
   beginRequest() {
-    const { mode, active } = this.current;
-    return { mode, id: active, dispatcher: this.dispatcherFor(active) };
+    const { mode, active, poolOrder } = this.current;
+    return { mode, id: active, dispatcher: this.dispatcherFor(active), poolSize: poolOrder.length };
   }
 
   /** 只允许仍然位于队首的结果推动队列，避免同一节点的并发失败重复轮转。 */
@@ -232,11 +234,25 @@ class ProxySettings {
     const dispatcher = dispatcherFor(url);
     const start = Date.now();
     try {
+      const cookie = this.cookieHeader();
+      const checkOrigin = new URL(this.checkTarget).origin;
       const res = await fetch(this.checkTarget, {
-        method: 'HEAD', redirect: 'manual', dispatcher, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS)
+        method: 'GET',
+        redirect: 'manual',
+        dispatcher,
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+          'Accept-Language': 'zh-CN,zh;q=0.9',
+          Referer: `${checkOrigin}/`,
+          ...(cookie ? { Cookie: cookie } : {})
+        }
       });
       const latencyMs = Date.now() - start;
       if (!res.ok) return { ok: false, latencyMs, error: `HTTP ${res.status}` };
+      const text = await res.text();
+      if (isChallengePage(text)) return { ok: false, latencyMs, error: '反爬验证页' };
       return { ok: true, latencyMs };
     } catch (error) {
       const reason = error.name === 'TimeoutError' ? '连接超时' : (error.cause?.code || error.message);

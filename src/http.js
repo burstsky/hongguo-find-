@@ -19,6 +19,7 @@ const { readRouterData } = require('./parse');
 const THROTTLE_STATUS = new Set([429, 403, 444]);
 
 const CHALLENGE_MARKERS = ['byted_acrawler', 'TTGCaptcha'];
+const SIGNATURE_COOKIE_NAMES = new Set(['ttwid', '__ac_nonce', '__ac_signature']);
 const PAUSE_MS = 5 * 60000;
 const MAX_DETAIL_PAUSE_MS = 60 * 60000;
 const DETAIL_WINDOW = 10;
@@ -170,15 +171,19 @@ class HttpClient {
     saveDetailPause = () => {},
     request = fetch,
     beginProxyRequest = () => null,
-    reportProxyResult = () => {}
+    reportProxyResult = () => {},
+    signature = null
   } = {}) {
     this.site = new URL(config.site);
     this.request = request;
     this.beginProxyRequest = beginProxyRequest;
     this.reportProxyResult = reportProxyResult;
+    this.signature = signature;
     this.userAgent = config.userAgent;
     this.timeoutMs = config.requestTimeoutMs || 20000;
     this.maxConcurrency = config.maxConcurrency || 64;
+    this.poolChallengePauseThreshold = config.poolChallengePauseThreshold || 12;
+    this.poolChallengeWindowMs = config.poolChallengeWindowMs || 120000;
     this.log = log;
     this.rate = new RateController({
       ceiling: config.maxRequestsPerSecond || 40,
@@ -191,7 +196,9 @@ class HttpClient {
     this.waiting = [];
     this.timer = null;
     this.nextSlot = 0;
-    this.cookies = new Map();
+    this.cookieJars = new Map();
+    this.poolConsecutiveRotations = 0;
+    this.challengeEvents = [];
     this.pausedUntil = 0;
     this.detailPause = detailPause || null;
     this.saveDetailPause = saveDetailPause;
@@ -200,8 +207,12 @@ class HttpClient {
     this.detailResults = [];
     this.recent = [];
     this.errorLog = [];
-    this.stats = { requests: 0, ok: 0, notFound: 0, errors: 0, server: 0, throttle: 0, challenge: 0, timeout: 0, network: 0, bytes: 0, started: Date.now() };
+    this.stats = { requests: 0, ok: 0, notFound: 0, errors: 0, server: 0, throttle: 0, challenge: 0, timeout: 0, network: 0, bytes: 0, started: Date.now(), signatureRefreshes: 0, signatureFailures: 0, challengePauses: 0 };
     this.closed = false;
+  }
+
+  get cookies() {
+    return this.cookieJar('direct');
   }
 
   close() {
@@ -272,15 +283,43 @@ class HttpClient {
     this.pump();
   }
 
-  cookieHeader() {
-    return [...this.cookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  proxyKey(source) {
+    return source?.id || 'direct';
   }
 
-  storeCookies(headers) {
+  cookieJar(key) {
+    let jar = this.cookieJars.get(key);
+    if (!jar) {
+      jar = new Map();
+      this.cookieJars.set(key, jar);
+    }
+    return jar;
+  }
+
+  cookieHeader(key = 'direct', signatureCookies = this.signature?.cookies) {
+    const cookies = new Map();
+    if (signatureCookies?.size) {
+      for (const [name, value] of signatureCookies) cookies.set(name, value);
+    }
+    const jar = this.cookieJars.get(key);
+    if (jar) {
+      for (const [name, value] of jar) {
+        if (!cookies.has(name)) cookies.set(name, value);
+      }
+    }
+    return [...cookies.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+  }
+
+  storeCookies(headers, key = 'direct') {
     const list = typeof headers.getSetCookie === 'function' ? headers.getSetCookie() : [];
+    if (!list.length) return;
+    const jar = this.cookieJar(key);
     for (const line of list) {
       const m = /^\s*([^=;\s]+)=([^;]*)/.exec(line);
-      if (m) this.cookies.set(m[1], m[2]);
+      if (!m) continue;
+      // 求解器提供的签名 Cookie 是完整的一组，不能被验证页下发的半套 Cookie 覆盖。
+      if (this.signature?.configured && SIGNATURE_COOKIE_NAMES.has(m[1])) continue;
+      jar.set(m[1], m[2]);
     }
   }
 
@@ -316,9 +355,64 @@ class HttpClient {
     this.rejectPaused();
   }
 
+  clearChallengeCookies(key) {
+    const jar = this.cookieJars.get(key);
+    if (!jar) return;
+    // 保留 ttwid：它是把首访挑战率从约 65% 降到约 20% 的有效会话；
+    // 只丢掉没有配套签名的 nonce/signature，避免下一次继续撞验证页。
+    jar.delete('__ac_nonce');
+    jar.delete('__ac_signature');
+  }
+
+  trackChallenge(source) {
+    const now = Date.now();
+    this.challengeEvents.push({ t: now, id: this.proxyKey(source) });
+    while (this.challengeEvents.length && now - this.challengeEvents[0].t > this.poolChallengeWindowMs) {
+      this.challengeEvents.shift();
+    }
+    const distinct = new Set(this.challengeEvents.map(event => event.id)).size;
+    const needed = Math.min(3, source?.poolSize || 3);
+    if (this.challengeEvents.length < this.poolChallengePauseThreshold || distinct < needed) return;
+
+    const count = this.challengeEvents.length;
+    this.challengeEvents = [];
+    this.pausedUntil = now + PAUSE_MS;
+    this.stats.challengePauses++;
+    this.slowStart('代理池连续出现验证页');
+    this.log(`代理池连续出现验证页（近 ${Math.round(this.poolChallengeWindowMs / 1000)} 秒 ${count} 次，${distinct} 个节点），暂停抓取 5 分钟`);
+  }
+
   recordProxy(kind, latencyMs, message, feedback, cls, source, status) {
-    this.reportProxyResult(source, { kind, status });
-    this.record(kind, latencyMs, message, feedback, cls, { poolMode: source?.mode === 'pool' });
+    const key = this.proxyKey(source);
+    if (kind === 'challenge' || kind === 'denied') {
+      this.clearChallengeCookies(key);
+      this.trackChallenge(source);
+    }
+    const rotated = Boolean(this.reportProxyResult(source, { kind, status }));
+    const ok = kind === 'ok' || kind === 'notfound';
+    let poolExhausted = false;
+    if (source?.mode === 'pool') {
+      if (ok) this.poolConsecutiveRotations = 0;
+      else if (rotated) {
+        this.poolConsecutiveRotations++;
+        if (this.poolConsecutiveRotations >= Math.max(2, source.poolSize || 1)) {
+          poolExhausted = true;
+          this.poolConsecutiveRotations = 0;
+        }
+      }
+    }
+    this.record(kind, latencyMs, message, feedback, cls, { poolMode: source?.mode === 'pool' && !poolExhausted });
+  }
+
+  async refreshSignature() {
+    if (!this.signature?.configured) return false;
+    return this.signature.refresh();
+  }
+
+  signatureSnapshot() {
+    if (!this.signature) return { generation: 0, cookies: null };
+    if (typeof this.signature.snapshot === 'function') return this.signature.snapshot();
+    return { generation: this.signature.generation || 0, cookies: this.signature.cookies };
   }
 
   /** 记录一次结果：统计、速度控制、熔断 */
@@ -383,11 +477,18 @@ class HttpClient {
     const cls = target.pathname.split('/')[1] || 'home'; // detail / category / rank / sitemap / api …
     await this.acquire(priority, cls);
     const proxy = this.beginProxyRequest();
+    const cookieKey = this.proxyKey(proxy);
+    const isHtml = accept.includes('text/html');
     const started = Date.now();
+    let signatureRetries = 0;
+    let requestGeneration = 0;
     try {
       for (let hop = 0; hop < 5; hop++) {
         if (target.origin !== this.site.origin) throw new HttpError(`拒绝跳转到站外地址 ${target.origin}`, 400, 'client');
         this.stats.requests++;
+        const snapshot = this.signatureSnapshot();
+        requestGeneration = snapshot.generation;
+        const cookie = this.cookieHeader(cookieKey, snapshot.cookies);
         const res = await this.request(target, {
           method: 'GET',
           redirect: 'manual',
@@ -397,12 +498,18 @@ class HttpClient {
             Accept: accept,
             'Accept-Language': 'zh-CN,zh;q=0.9',
             Referer: `${this.site.origin}/`,
-            ...(this.cookies.size ? { Cookie: this.cookieHeader() } : {}),
+            'Sec-Ch-Ua': '"Chromium";v="134", "Not:A-Brand";v="24", "Google Chrome";v="134"',
+            'Sec-Ch-Ua-Mobile': '?0',
+            'Sec-Ch-Ua-Platform': '"Windows"',
+            ...(isHtml
+              ? { 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-User': '?1', 'Upgrade-Insecure-Requests': '1' }
+              : { 'Sec-Fetch-Dest': 'empty', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Site': 'same-origin' }),
+            ...(cookie ? { Cookie: cookie } : {}),
             ...headers
           },
           ...(proxy?.dispatcher ? { dispatcher: proxy.dispatcher } : {})
         });
-        this.storeCookies(res.headers);
+        this.storeCookies(res.headers, cookieKey);
         if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
           await res.body?.cancel();
           target = new URL(res.headers.get('location'), target);
@@ -433,6 +540,12 @@ class HttpClient {
           throw new HttpError(`官网返回 HTTP ${res.status}`, res.status, 'server');
         }
         if (isChallengePage(text)) {
+          if (this.signature?.configured && signatureRetries < 2) {
+            signatureRetries++;
+            const currentGeneration = this.signature.generation || 0;
+            if (requestGeneration < currentGeneration) continue;
+            if (await this.refreshSignature()) continue;
+          }
           this.recordProxy('challenge', latency, `验证页 ${target.pathname}`, feedback, cls, proxy, res.status);
           throw new HttpError('官网返回反爬验证页', res.status, 'challenge');
         }
@@ -475,8 +588,11 @@ class HttpClient {
   status() {
     const now = Date.now();
     const lastMinute = this.recent.filter(x => now - x.t < 60000);
+    const signature = this.signature?.status() || null;
     return {
       ...this.stats,
+      signatureRefreshes: signature?.stats?.successes ?? 0,
+      signatureFailures: signature?.stats?.failures ?? 0,
       active: this.active,
       queued: this.waiting.length,
       currentRps: Math.round((lastMinute.length / 60) * 100) / 100,
@@ -484,6 +600,7 @@ class HttpClient {
       pausedUntil: this.pausedUntil > now ? this.pausedUntil : 0,
       detailPausedUntil: this.detailPause?.until > now ? this.detailPause.until : 0,
       detailRecovering: Boolean(this.detailPause && this.detailPausedUntil <= now),
+      signature,
       recentErrors: this.errorLog.slice(0, 10)
     };
   }

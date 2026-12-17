@@ -30,6 +30,7 @@ const { Api } = require('./src/api');
 const { createWebServer } = require('./src/web');
 const { speedTest } = require('./src/speedtest');
 const { AdminAuth } = require('./src/admin-auth');
+const { SignatureClient, waitForSignature } = require('./src/signature');
 const { spawn } = require('node:child_process');
 
 /** 启动后自动打开浏览器（--open） */
@@ -48,15 +49,36 @@ function log(message) {
   console.log(`[${time}] ${message}`);
 }
 
+function probePath(store, configured) {
+  if (configured) return configured;
+  const row = store.prep('SELECT id FROM series WHERE offline = 0 AND detail_at IS NOT NULL ORDER BY detail_at DESC LIMIT 1').get();
+  return row?.id ? `/detail?series_id=${row.id}` : '/';
+}
+
 async function main() {
   const config = loadConfig();
   const store = openStore(config.dataDir);
-  const proxies = new ProxySettings(store, { log, checkTarget: config.site });
+  const signatureProbe = probePath(store, config.signatureProbePath);
+  const proxyCheck = probePath(store, config.proxyCheckPath);
+  const signatureNeeded = Boolean(config.flaresolverrUrl && (config.once ? config.once === 'speedtest' : config.crawlEnabled));
+  const signature = signatureNeeded
+    ? new SignatureClient({
+      url: config.flaresolverrUrl,
+      targetUrl: new URL(signatureProbe, config.site).toString(),
+      log
+    })
+    : null;
+  const proxies = new ProxySettings(store, {
+    log,
+    checkTarget: new URL(proxyCheck, config.site).toString(),
+    cookieHeader: () => signature?.cookieHeader() || ''
+  });
   // 从上次稳定运行的速度起步（自适应限速会继续向上限逼近）
   const http = new HttpClient(config, log, {
     request: (url, options) => proxies.request(url, options),
     beginProxyRequest: () => proxies.beginRequest(),
     reportProxyResult: (source, result) => proxies.reportResult(source, result),
+    signature,
     startRps: store.getMeta('http:rate', null),
     detailPause: store.getMeta('http:detailPause'),
     saveDetailPause: state => store.setMeta('http:detailPause', state)
@@ -78,6 +100,11 @@ async function main() {
   if (config.once) {
     const job = config.once;
     log(`单次任务：${job}`);
+    if (job === 'speedtest' && signature) {
+      log('正在通过 FlareSolverr 获取反爬签名…');
+      await waitForSignature(signature, { log });
+      log('反爬签名已就绪');
+    }
     const onProgress = text => process.stdout.write(`\r${text}                    `);
     let result;
     if (job === 'rank') result = await crawler.crawlRanks({ onProgress });
@@ -108,13 +135,11 @@ async function main() {
     const url = `http://${host}:${config.port}/`;
     log(`网站已启动：${url}`);
     if (config.open) openBrowser(url);
-    log(config.crawlEnabled ? '后台抓取已开启（数据状态页可查看进度）' : '只读模式：不会访问红果官网');
   });
   server.on('error', error => {
     log(error.code === 'EADDRINUSE' ? `端口 ${config.port} 已被占用，可用 --port 换一个端口` : `网站启动失败：${error.message}`);
     process.exit(1);
   });
-  scheduler.start();
 
   let stopping = false;
   const shutdown = () => {
@@ -132,6 +157,19 @@ async function main() {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+
+  if (!config.crawlEnabled) {
+    log('只读模式：不会访问红果官网');
+    return;
+  }
+  if (signature) {
+    log('正在等待 FlareSolverr 反爬签名就绪…');
+    const ready = await waitForSignature(signature, { log, isStopping: () => stopping });
+    if (!ready || stopping) return;
+    log('反爬签名已就绪');
+  }
+  scheduler.start();
+  log('后台抓取已开启（数据状态页可查看进度）');
 }
 
 main().catch(error => {

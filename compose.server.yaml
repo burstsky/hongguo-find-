@@ -30,5 +30,24 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  solver:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: hongguo-solver
+    network_mode: host
+    environment:
+      TZ: Asia/Shanghai
+      HOST: 127.0.0.1
+      PORT: 8192
+      LOG_LEVEL: info
+    restart: unless-stopped
+    shm_size: 1gb
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   hongguo-search-data:

@@ -115,6 +115,122 @@ test('HTTP：200 的反爬验证页抛出可重试错误，不触发限流减半
   http.close();
 }));
 
+test('HTTP：验证页触发签名刷新并重试成功', () => {
+  const calls = [];
+  let refreshes = 0;
+  return withFetch(async (url, options) => {
+    calls.push({ url: String(url), cookie: options?.headers?.Cookie || '' });
+    if (calls.length === 1) {
+      return new Response('<html><script>window.byted_acrawler.init({})</script></html>', {
+        status: 200,
+        headers: { 'Set-Cookie': '__ac_nonce=bad; Path=/' }
+      });
+    }
+    return new Response('<html>正常详情</html>', { status: 200 });
+  }, async () => {
+    const signature = {
+      configured: true,
+      generation: 0,
+      cookies: new Map(),
+      stats: { attempts: 0, successes: 0, failures: 0, sessionResets: 0 },
+      snapshot() {
+        return { generation: this.generation, cookies: new Map(this.cookies) };
+      },
+      cookieHeader() {
+        return [...this.cookies.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+      },
+      async refresh() {
+        refreshes++;
+        this.generation++;
+        this.stats = { ...this.stats, attempts: this.stats.attempts + 1, successes: this.stats.successes + 1 };
+        this.cookies = new Map([
+          ['ttwid', 'solved-ttwid'],
+          ['__ac_nonce', 'solved-nonce'],
+          ['__ac_signature', 'solved-signature']
+        ]);
+        return true;
+      },
+      status() {
+        return { configured: true, refreshedAt: Date.now(), generation: this.generation, stats: this.stats };
+      }
+    };
+    const http = new HttpClient(config, undefined, { signature });
+    const result = await http.get('/detail?series_id=1');
+
+    assert.equal(result.text, '<html>正常详情</html>');
+    assert.equal(refreshes, 1);
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].cookie, /__ac_signature=solved-signature/);
+    assert.doesNotMatch(calls[1].cookie, /__ac_nonce=bad/);
+    assert.equal(http.status().signatureRefreshes, 1);
+    http.close();
+  });
+});
+
+test('HTTP：签名已被其他请求刷新时直接用新签名重试，不再重复求解', () => {
+  const calls = [];
+  let refreshes = 0;
+  let signature;
+  return withFetch(async (url, options) => {
+    calls.push({ url: String(url), cookie: options?.headers?.Cookie || '' });
+    if (calls.length === 1) {
+      signature.generation = 2;
+      signature.cookies = new Map([
+        ['ttwid', 'new-ttwid'],
+        ['__ac_nonce', 'new-nonce'],
+        ['__ac_signature', 'new-signature']
+      ]);
+      return new Response('<html><script>window.byted_acrawler.init({})</script></html>', { status: 200 });
+    }
+    return new Response('<html>正常详情</html>', { status: 200 });
+  }, async () => {
+    signature = {
+      configured: true,
+      generation: 1,
+      cookies: new Map([
+        ['ttwid', 'old-ttwid'],
+        ['__ac_nonce', 'old-nonce'],
+        ['__ac_signature', 'old-signature']
+      ]),
+      snapshot() {
+        return { generation: this.generation, cookies: new Map(this.cookies) };
+      },
+      async refresh() {
+        refreshes++;
+        return true;
+      },
+      status() {
+        return { configured: true, refreshedAt: Date.now(), generation: this.generation };
+      }
+    };
+    const http = new HttpClient(config, undefined, { signature });
+    const result = await http.get('/detail?series_id=1');
+
+    assert.equal(result.text, '<html>正常详情</html>');
+    assert.equal(refreshes, 0);
+    assert.equal(calls.length, 2);
+    assert.match(calls[0].cookie, /__ac_signature=old-signature/);
+    assert.match(calls[1].cookie, /__ac_signature=new-signature/);
+    assert.equal(http.status().challenge, 0);
+    http.close();
+  });
+});
+
+test('HTTP：代理池连续验证页触发全站暂停', () => {
+  const http = new HttpClient({ ...config, poolChallengePauseThreshold: 3, poolChallengeWindowMs: 60000 });
+  for (let i = 0; i < 3; i++) {
+    http.recordProxy('challenge', 100, '验证页', true, 'detail', {
+      mode: 'pool',
+      id: `proxy-${i}`,
+      poolSize: 10
+    });
+  }
+  assert.ok(http.status().pausedUntil > Date.now());
+  assert.equal(http.status().challengePauses, 1);
+  assert.equal(http.rate.rps, 1);
+  http.close();
+});
+
 test('仅详情验证频繁时暂停详情、退还等待请求，榜单正常，重启后保留暂停', () => withFetch(
   async url => new Response(url.pathname === '/detail' ? 'TTGCaptcha' : '正常'), async () => {
     let saved;

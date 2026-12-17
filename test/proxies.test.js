@@ -199,7 +199,7 @@ test('真实请求在直连与固定代理间切换，故障不自动直连，�
   proxies.select(null);
   assert.equal((await http.get('/end')).text, 'direct');
   assert.deepEqual(originCalls, ['/start', '/health', '/end']);
-  assert.deepEqual(proxyCalls, [['HEAD', '/health'], ['GET', '/rank'], ['GET', '/fail']]);
+  assert.deepEqual(proxyCalls, [['GET', '/health'], ['GET', '/rank'], ['GET', '/fail']]);
   assert.equal(http.stats.requests, 4);
 });
 
@@ -334,4 +334,70 @@ test('直连和代理的超时结果都会移到队列末尾', t => {
   assert.equal(proxies.state().active, rows[0].id);
   assert.equal(proxies.reportResult(proxies.beginRequest(), { kind: 'timeout' }), true);
   assert.deepEqual(proxies.state().poolOrder, [rows[1].id, 'direct', rows[0].id]);
+});
+
+test('代理测速识别 200 反爬验证页为失败', async t => {
+  const checkTarget = await listen(t, (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<html><script>window.byted_acrawler.init()</script></html>');
+  });
+  const { proxies } = settings(t, { checkTarget });
+  const result = await proxies.execute({ action: 'check', id: null });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, '反爬验证页');
+});
+
+test('代理节点间 Cookie 隔离，触发验证页后保留 ttwid 并清理挑战 Cookie', async t => {
+  const received = [];
+  const site = await listen(t, (req, res) => res.end('origin'));
+  const first = await listen(t, (req, res) => {
+    received.push(['first', req.headers.cookie || '']);
+    if (req.url.includes('/set')) {
+      res.writeHead(200, { 'Set-Cookie': 'ttwid=node1' });
+      return res.end('ok');
+    }
+    if (req.url.includes('/challenge')) return res.end('byted_acrawler');
+    res.end('ok');
+  }, site);
+  const second = await listen(t, (req, res) => {
+    received.push(['second', req.headers.cookie || '']);
+    res.end('ok');
+  }, site);
+  const { proxies } = settings(t);
+  const rows = proxies.add(`${first}\n${second}`).proxies;
+  proxies.usePool();
+  proxies.reportResult(proxies.beginRequest(), { kind: 'timeout' });
+  const http = pooledHttp(t, site, proxies);
+
+  await http.get('/set');
+  await http.get('/check');
+  await assert.rejects(http.get('/challenge'), { kind: 'challenge' });
+  await http.get('/after-rotate');
+  proxies.select(rows[0].id);
+  await http.get('/recheck');
+
+  assert.deepEqual(received, [
+    ['first', ''],
+    ['first', 'ttwid=node1'],
+    ['first', 'ttwid=node1'],
+    ['second', ''],
+    ['first', 'ttwid=node1']
+  ]);
+});
+
+test('代理池整池连续轮转失败时恢复全站限速保护', async t => {
+  const site = await listen(t, (req, res) => res.writeHead(429).end('limit'));
+  const first = await listen(t, (req, res) => res.writeHead(429).end('limit'), site);
+  const { proxies } = settings(t);
+  proxies.add(first);
+  proxies.usePool();
+  const http = pooledHttp(t, site, proxies, {
+    minRequestsPerSecond: 1,
+    maxRequestsPerSecond: 20,
+    startRequestsPerSecond: 20
+  });
+  await assert.rejects(http.get('/detail?series_id=1'), { kind: 'throttle' });
+  assert.equal(http.rate.current, 20);
+  await assert.rejects(http.get('/detail?series_id=2'), { kind: 'throttle' });
+  assert.equal(http.rate.current, 10);
 });

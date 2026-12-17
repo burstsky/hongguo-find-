@@ -72,6 +72,9 @@
         <h3>官网访问</h3>
         ${line('请求数（成功 / 404 / 失败）', `${int(h.requests)}（${int(h.ok)} / ${int(h.notFound)} / ${int(h.errors)}）`)}
         ${line('失败分类', errorKinds)}
+        ${h.signature ? line('反爬签名', h.signature.configured ? (h.signature.refreshedAt ? `已就绪 · ${time(h.signature.refreshedAt)}` : `未就绪：${esc(h.signature.lastError || '刷新中')}`) : '未配置') : ''}
+        ${h.signature ? line('签名求解（成功 / 失败）', `${int(h.signatureRefreshes)} / ${int(h.signatureFailures)}`) : ''}
+        ${h.challengePauses ? line('代理池验证页暂停次数', int(h.challengePauses)) : ''}
         ${line('进行中 / 排队', `${h.active} / ${h.queued}`)}
         ${line('下载量', `${(h.bytes / 1048576).toFixed(1)} MB（不含任何图片）`)}
         ${(h.recentErrors || []).slice(0, 5).map(e => line(clock(e.t), esc(e.message))).join('')}
