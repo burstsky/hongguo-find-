@@ -123,6 +123,9 @@ async function main() {
     return;
   }
 
+  const backfilled = await crawler.backfillLikeDeltas();
+  if (backfilled) log(`已回填点赞增量（${backfilled.day}，${backfilled.series} 部）`);
+
   const api = new Api({ store, crawler, scheduler, http, config, proxyStatus: () => proxies.publicStatus() });
   const adminAuth = new AdminAuth({
     username: config.adminUsername,

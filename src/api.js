@@ -13,6 +13,8 @@ const SORTS = {
   fav_d1: 'g.fav_d1 DESC NULLS LAST',
   fav_d7: 'g.fav_d7 DESC NULLS LAST',
   likes: 'g.likes DESC NULLS LAST',
+  like_d1: 'g.like_d1 DESC NULLS LAST',
+  like_d7: 'g.like_d7 DESC NULLS LAST',
   rating: 'g.rating DESC NULLS LAST, g.rating_count DESC NULLS LAST',
   newest: 'g.latest_visible DESC NULLS LAST',
   episodes: 'g.total_episodes DESC NULLS LAST',
@@ -432,8 +434,10 @@ class Api {
       upcoming: g.upcoming,
       heatD1: g.heat_d1,
       favD1: g.fav_d1,
+      likeD1: g.like_d1,
       heatD7: g.heat_d7,
       favD7: g.fav_d7,
+      likeD7: g.like_d7,
       seasons
     };
   }

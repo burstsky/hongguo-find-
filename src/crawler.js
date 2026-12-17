@@ -458,11 +458,11 @@ class Crawler {
 
   async computeDeltas(day = bjDay()) {
     const store = this.store;
-    const rows = store.prep('SELECT id, heat, favorites FROM stats WHERE day = @day').all({ day });
-    const prev1 = store.prep('SELECT heat, favorites FROM stats WHERE id = @id AND day < @day AND day >= @min ORDER BY day DESC LIMIT 1');
-    const prev7 = store.prep('SELECT heat, favorites FROM stats WHERE id = @id AND day <= @d7 AND day >= @min7 ORDER BY day DESC LIMIT 1');
-    const first7 = store.prep('SELECT heat, favorites FROM stats WHERE id = @id AND day > @d7 AND day < @day ORDER BY day ASC LIMIT 1');
-    const update = store.prep('UPDATE series SET heat_d1 = @hd1, fav_d1 = @fd1, heat_d7 = @hd7, fav_d7 = @fd7, delta_day = @day WHERE id = @id');
+    const rows = store.prep('SELECT id, heat, favorites, likes FROM stats WHERE day = @day').all({ day });
+    const prev1 = store.prep('SELECT heat, favorites, likes FROM stats WHERE id = @id AND day < @day AND day >= @min ORDER BY day DESC LIMIT 1');
+    const prev7 = store.prep('SELECT heat, favorites, likes FROM stats WHERE id = @id AND day <= @d7 AND day >= @min7 ORDER BY day DESC LIMIT 1');
+    const first7 = store.prep('SELECT heat, favorites, likes FROM stats WHERE id = @id AND day > @d7 AND day < @day ORDER BY day ASC LIMIT 1');
+    const update = store.prep('UPDATE series SET heat_d1 = @hd1, fav_d1 = @fd1, like_d1 = @ld1, heat_d7 = @hd7, fav_d7 = @fd7, like_d7 = @ld7, delta_day = @day WHERE id = @id');
     const min = dayAdd(day, -3);
     const d7 = dayAdd(day, -7);
     const min7 = dayAdd(day, -10);
@@ -470,14 +470,23 @@ class Crawler {
 
     // 先清掉不是今天的旧增量，避免把过期的“日增”算进合并结果
     const stale = store.prep('SELECT id FROM series WHERE delta_day IS NOT NULL AND delta_day < @day').all({ day }).map(r => r.id);
-    store.prep('UPDATE series SET heat_d1 = NULL, fav_d1 = NULL, heat_d7 = NULL, fav_d7 = NULL, delta_day = NULL WHERE delta_day IS NOT NULL AND delta_day < @day').run({ day });
+    store.prep('UPDATE series SET heat_d1 = NULL, fav_d1 = NULL, like_d1 = NULL, heat_d7 = NULL, fav_d7 = NULL, like_d7 = NULL, delta_day = NULL WHERE delta_day IS NOT NULL AND delta_day < @day').run({ day });
 
     for (let start = 0; start < rows.length; start += 2000) {
       store.tx(() => {
         for (const r of rows.slice(start, start + 2000)) {
           const p1 = prev1.get({ id: r.id, day, min });
           const p7 = prev7.get({ id: r.id, d7, min7 }) || first7.get({ id: r.id, d7, day });
-          update.run({ id: r.id, day, hd1: diff(r.heat, p1?.heat), fd1: diff(r.favorites, p1?.favorites), hd7: diff(r.heat, p7?.heat), fd7: diff(r.favorites, p7?.favorites) });
+          update.run({
+            id: r.id,
+            day,
+            hd1: diff(r.heat, p1?.heat),
+            fd1: diff(r.favorites, p1?.favorites),
+            ld1: diff(r.likes, p1?.likes),
+            hd7: diff(r.heat, p7?.heat),
+            fd7: diff(r.favorites, p7?.favorites),
+            ld7: diff(r.likes, p7?.likes)
+          });
         }
       });
       await yieldLoop();
@@ -489,6 +498,16 @@ class Crawler {
     }
     store.setMeta('deltas:day', day);
     return { day, series: rows.length };
+  }
+
+  async backfillLikeDeltas() {
+    const store = this.store;
+    if (store.getMeta('deltas:likes-v1', false)) return null;
+    const latest = store.prep('SELECT MAX(day) AS day FROM stats').get()?.day;
+    if (!latest) return null;
+    const result = await this.computeDeltas(latest);
+    store.setMeta('deltas:likes-v1', true);
+    return result;
   }
 }
 

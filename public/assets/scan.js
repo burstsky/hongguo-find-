@@ -118,6 +118,7 @@
     const useD7 = /_d7$/.test(state.sort);
     const hd = useD7 ? item.heatD7 : item.heatD1;
     const fd = useD7 ? item.favD7 : item.favD1;
+    const ld = useD7 ? item.likeD7 : item.likeD1;
     const dl = useD7 ? '近 7 天' : '日增';
     return `
       <article class="card no-rank">
@@ -127,9 +128,9 @@
           <div class="meta">${parts.join('')}</div>
           ${seasonChips(item)}
           <div class="metrics">
-            <div class="metric"><div class="k">热度${item.multi ? '（最高单季）' : ''}</div><div class="v">${wan(item.heat)}</div><span class="d">${dl} </span>${delta(hd)}</div>
-            <div class="metric"><div class="k">收藏${item.multi ? '（各季合计）' : ''}</div><div class="v">${wan(item.favorites)}</div><span class="d">${dl} </span>${delta(fd)}</div>
-            <div class="metric"><div class="k">点赞${item.multi ? '（各季合计）' : ''}</div><div class="v">${wan(item.likes)}</div><span class="d">累计</span></div>
+            <div class="metric"><div class="k">热度${item.multi ? '（各季中位数）' : ''}</div><div class="v">${wan(item.heat)}</div><span class="d">${dl} </span>${delta(hd)}</div>
+            <div class="metric"><div class="k">收藏${item.multi ? '（各季中位数）' : ''}</div><div class="v">${wan(item.favorites)}</div><span class="d">${dl} </span>${delta(fd)}</div>
+            <div class="metric"><div class="k">点赞${item.multi ? '（各季中位数）' : ''}</div><div class="v">${wan(item.likes)}</div><span class="d">${dl} </span>${delta(ld)}</div>
             <div class="metric"><div class="k">评分</div><div class="v">${item.rating ? Number(item.rating).toFixed(1) : '—'}</div><span class="d">${item.ratingCount ? `${int(item.ratingCount)} 人评分` : '暂无人评'}</span></div>
           </div>
           ${item.intro ? `<div class="intro">“${esc(item.intro)}”</div>` : ''}

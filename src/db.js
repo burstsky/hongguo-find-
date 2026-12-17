@@ -4,7 +4,8 @@
  *
  * series        每一季一行（红果的一个 series_id）。不保存封面图。
  * groups        “短剧大全”用的合并结果：同一官方系列（series_group_id）的所有季合成一行，
- *               total_episodes = 各已上线季的集数之和。没有系列编号的剧单独成一行。
+ *               total_episodes = 各已上线季的集数之和，热度/收藏/点赞等指标取各季中位数。
+ *               没有系列编号的剧单独成一行。
  * stats         每部剧每天一条指标快照（热度/收藏/点赞/评分），用来算日增和近 7 天增量。
  * rank_entries  每个榜单每个榜日的完整名次，用来算名次升降、新进、回榜、在榜天数。
  * sitemap_ids   官网站点地图里的全部剧集编号（全量补库的来源）。
@@ -62,8 +63,10 @@ CREATE TABLE IF NOT EXISTS series (
   cover TEXT,
   heat_d1 INTEGER,
   fav_d1 INTEGER,
+  like_d1 INTEGER,
   heat_d7 INTEGER,
   fav_d7 INTEGER,
+  like_d7 INTEGER,
   delta_day TEXT,
   offline INTEGER NOT NULL DEFAULT 0,
   upcoming INTEGER NOT NULL DEFAULT 0,
@@ -105,8 +108,10 @@ CREATE TABLE IF NOT EXISTS groups (
   upcoming INTEGER NOT NULL DEFAULT 0,
   heat_d1 INTEGER,
   fav_d1 INTEGER,
+  like_d1 INTEGER,
   heat_d7 INTEGER,
   fav_d7 INTEGER,
+  like_d7 INTEGER,
   updated_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_groups_heat ON groups(heat);
@@ -205,13 +210,14 @@ class Store {
     this.cache = new Map();
     this.txDepth = 0;
     this.ensureTagCounts();
+    this.migrateGroupMetrics();
   }
 
   /** 旧版本数据库补列（新增字段时保持兼容） */
   migrate() {
     const want = {
-      series: { upcoming: 'INTEGER NOT NULL DEFAULT 0', cover: 'TEXT' },
-      groups: { upcoming: 'INTEGER NOT NULL DEFAULT 0' },
+      series: { upcoming: 'INTEGER NOT NULL DEFAULT 0', cover: 'TEXT', like_d1: 'INTEGER', like_d7: 'INTEGER' },
+      groups: { upcoming: 'INTEGER NOT NULL DEFAULT 0', like_d1: 'INTEGER', like_d7: 'INTEGER' },
       detail_queue: { seq: 'INTEGER NOT NULL DEFAULT 0', last_error: 'TEXT' }
     };
     for (const [table, cols] of Object.entries(want)) {
@@ -224,7 +230,12 @@ class Store {
       }
     }
     // 取队列用的索引：优先级降序、同优先级 seq 升序（失败的剧 seq 最大，排在队尾）
-    this.db.exec('DROP INDEX IF EXISTS idx_queue_pick; CREATE INDEX IF NOT EXISTS idx_queue_order ON detail_queue(priority DESC, seq ASC);');
+    this.db.exec(`
+      DROP INDEX IF EXISTS idx_queue_pick;
+      CREATE INDEX IF NOT EXISTS idx_queue_order ON detail_queue(priority DESC, seq ASC);
+      CREATE INDEX IF NOT EXISTS idx_groups_ld1 ON groups(like_d1);
+      CREATE INDEX IF NOT EXISTS idx_groups_ld7 ON groups(like_d7);
+    `);
   }
 
   close() {
@@ -291,6 +302,18 @@ class Store {
     if (this.getMeta('tag_counts:ready', false)) return;
     if (this.prep('SELECT COUNT(*) AS n FROM groups').get().n) this.rebuildTagCounts();
     else this.setMeta('tag_counts:ready', true);
+  }
+
+  /** 一次性按当前口径回填已有分组指标（老数据曾使用各季求和/最高单季） */
+  migrateGroupMetrics() {
+    const versionKey = 'groups:metrics:median-v1';
+    if (this.getMeta(versionKey, false)) return 0;
+    const keys = this.prep("SELECT gkey FROM groups WHERE gkey LIKE 'g:%'").all().map(row => row.gkey);
+    this.tx(() => {
+      for (const key of keys) this.recomputeGroup(key);
+      this.setMeta(versionKey, true);
+    });
+    return keys.length;
   }
 
   rebuildTagCounts() {
@@ -637,10 +660,20 @@ class Store {
     for (const m of [...pool].reverse()) for (const t of splitTags(m.tags)) tagVotes.set(t, (tagVotes.get(t) || 0) + 1);
     const tags = joinTags([...tagVotes.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t));
 
+    const numeric = field => pool
+      .map(member => member[field])
+      .filter(value => value != null && Number.isFinite(Number(value)))
+      .map(Number);
     const sum = field => {
       let total = null;
-      for (const m of pool) if (m[field] != null) total = (total || 0) + m[field];
+      for (const value of numeric(field)) total = (total || 0) + value;
       return total;
+    };
+    const median = field => {
+      const values = numeric(field).sort((a, b) => a - b);
+      if (!values.length) return null;
+      const middle = Math.floor(values.length / 2);
+      return values.length % 2 ? values[middle] : Math.round((values[middle - 1] + values[middle]) / 2);
     };
     let ratingWeighted = 0;
     let ratingWeight = 0;
@@ -672,9 +705,9 @@ class Store {
       seasons_official: isGroup ? official : null,
       total_episodes: released.reduce((acc, m) => acc + (m.episodes || 0), 0),
       latest_episodes: latest.episodes ?? null,
-      heat: pool.reduce((acc, m) => Math.max(acc, m.heat || 0), 0) || null,
-      favorites: sum('favorites'),
-      likes: sum('likes'),
+      heat: median('heat') || null,
+      favorites: median('favorites'),
+      likes: median('likes'),
       rating,
       rating_count: sum('rating_count'),
       first_visible: times.length ? Math.min(...times) : null,
@@ -683,10 +716,12 @@ class Store {
       finished: latest.finished ?? null,
       offline: online.length ? 0 : 1,
       upcoming: online.length && !released.length && online.every(m => m.upcoming || (m.first_visible && m.first_visible > nowSec)) ? 1 : 0,
-      heat_d1: sum('heat_d1'),
-      fav_d1: sum('fav_d1'),
-      heat_d7: sum('heat_d7'),
-      fav_d7: sum('fav_d7'),
+      heat_d1: median('heat_d1'),
+      fav_d1: median('fav_d1'),
+      like_d1: median('like_d1'),
+      heat_d7: median('heat_d7'),
+      fav_d7: median('fav_d7'),
+      like_d7: median('like_d7'),
       now
     };
     this.tx(() => {
@@ -694,10 +729,10 @@ class Store {
       this.prep(`
         INSERT INTO groups (gkey, title, names, lead_id, latest_id, type, tags, intro, novel, seasons_found, seasons_released,
           seasons_official, total_episodes, latest_episodes, heat, favorites, likes, rating, rating_count, first_visible,
-          latest_visible, visible_est, finished, offline, upcoming, heat_d1, fav_d1, heat_d7, fav_d7, updated_at)
+          latest_visible, visible_est, finished, offline, upcoming, heat_d1, fav_d1, like_d1, heat_d7, fav_d7, like_d7, updated_at)
         VALUES (@gkey, @title, @names, @lead_id, @latest_id, @type, @tags, @intro, @novel, @seasons_found, @seasons_released,
           @seasons_official, @total_episodes, @latest_episodes, @heat, @favorites, @likes, @rating, @rating_count, @first_visible,
-          @latest_visible, @visible_est, @finished, @offline, @upcoming, @heat_d1, @fav_d1, @heat_d7, @fav_d7, @now)
+          @latest_visible, @visible_est, @finished, @offline, @upcoming, @heat_d1, @fav_d1, @like_d1, @heat_d7, @fav_d7, @like_d7, @now)
         ON CONFLICT(gkey) DO UPDATE SET
           title = excluded.title, names = excluded.names, lead_id = excluded.lead_id, latest_id = excluded.latest_id,
           type = excluded.type, tags = excluded.tags, intro = excluded.intro, novel = excluded.novel,
@@ -707,7 +742,8 @@ class Store {
           likes = excluded.likes, rating = excluded.rating, rating_count = excluded.rating_count,
           first_visible = excluded.first_visible, latest_visible = excluded.latest_visible,
           visible_est = excluded.visible_est, finished = excluded.finished, offline = excluded.offline, upcoming = excluded.upcoming,
-          heat_d1 = excluded.heat_d1, fav_d1 = excluded.fav_d1, heat_d7 = excluded.heat_d7, fav_d7 = excluded.fav_d7,
+          heat_d1 = excluded.heat_d1, fav_d1 = excluded.fav_d1, like_d1 = excluded.like_d1,
+          heat_d7 = excluded.heat_d7, fav_d7 = excluded.fav_d7, like_d7 = excluded.like_d7,
           updated_at = excluded.updated_at
       `).run(row);
     });

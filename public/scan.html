@@ -41,17 +41,13 @@
       <label class="result-meta"><input type="checkbox" id="offline"> 含已下架</label>
       <label class="result-meta">排序
         <select id="sort">
-          <option value="heat">热度（最高单季）</option>
-          <option value="heat_d1">热度日增</option>
+          <option value="heat">热度（各季中位数）</option>
           <option value="heat_d7">热度近 7 天增量</option>
-          <option value="favorites">收藏（各季合计）</option>
-          <option value="fav_d1">收藏日增</option>
+          <option value="favorites">收藏（各季中位数）</option>
           <option value="fav_d7">收藏近 7 天增量</option>
-          <option value="likes">点赞（各季合计）</option>
+          <option value="likes">点赞（各季中位数）</option>
+          <option value="like_d7">点赞近 7 天增量</option>
           <option value="rating">评分（≥100 人评分）</option>
-          <option value="newest">最新上线</option>
-          <option value="episodes">总集数</option>
-          <option value="seasons">季数</option>
         </select>
       </label>
     </div>
@@ -68,10 +64,10 @@
         <dt>题材大类</dt><dd>来源是官网分类页的题材筛选器，例如爱情、家庭、都市。</dd>
         <dt>题材小类</dt><dd>来源是剧集详情页的标签，例如揭露阴谋、经营奋斗、直爽女主。可以搜索全部小类。</dd>
         <dt>组合筛选</dt><dd>大类、小类都支持多选，所有已选条件必须同时命中。例如“爱情 + 直爽女主”只显示同时满足两项的剧。</dd>
-        <dt>热度</dt><dd>系列内热度最高的一季的当前热度（红果展示的实时热度，每天随观看和互动涨落）。</dd>
-        <dt>收藏 / 点赞</dt><dd>系列内各季累计值相加。</dd>
+        <dt>热度</dt><dd>多季剧取各季当前热度的中位数，单季剧取该季热度；偶数季取中间两季的平均值并四舍五入（红果展示的实时热度，每天随观看和互动涨落）。</dd>
+        <dt>收藏 / 点赞</dt><dd>多季剧取各季累计值的中位数，单季剧取该季数值；偶数季取中间两季的平均值并四舍五入。</dd>
         <dt>评分</dt><dd>各季评分按评分人数加权平均。</dd>
-        <dt>日增 / 近 7 天</dt><dd>本站每日快照之差（各季相加）；只有本站持续跟踪的剧（上过榜或出现在官网分类列表）才有。</dd>
+        <dt>日增 / 近 7 天</dt><dd>热度、收藏、点赞均按本站每日快照之差计算（多季剧取各季对应增量的中位数，单季剧取该季增量）；只有本站持续跟踪的剧（上过榜或出现在官网分类列表）才有。</dd>
         <dt>上线</dt><dd>最新一季的上线天数，上线当天算第 1 天。没抓到上线时间的剧按剧集编号估算。</dd>
       </dl>
     </section>

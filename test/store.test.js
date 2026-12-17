@@ -1,6 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { Store } = require('../src/db');
 const { Api } = require('../src/api');
 const { DEFAULTS } = require('../src/config');
@@ -55,7 +58,7 @@ test('状态接口带出只读代理池快照', () => {
   assert.deepEqual(api(seeded(), () => snapshot).status().proxy, snapshot);
 });
 
-test('9 季合并：总集数 = 各季集数之和', () => {
+test('9 季合并：总集数 = 各季集数之和，热度/收藏/点赞取各季中位数', () => {
   const store = seeded();
   const g = store.prep('SELECT * FROM groups WHERE gkey = @k').get({ k: `g:${GROUP}` });
   assert.equal(g.title, '满院亲戚全是上古大妖');
@@ -63,9 +66,95 @@ test('9 季合并：总集数 = 各季集数之和', () => {
   assert.equal(g.seasons_official, 9);
   assert.equal(g.total_episodes, 63 + 166 + 212 + 155 + 222 + 271 + 188 + 215 + 160);
   assert.equal(g.total_episodes, 1652);
+  assert.equal(g.heat, 5000000);
+  assert.equal(g.favorites, 50000);
+  assert.equal(g.likes, 20000);
+  assert.equal(g.rating_count, 900);
   assert.equal(g.latest_id, '7716102616635149374');
   assert.equal(g.latest_episodes, 160);
   assert.equal(store.prep('SELECT COUNT(*) AS n FROM groups').get().n, 1);
+});
+
+test('多季合并中位数：忽略空值，偶数季取平均并四舍五入，增量同样取中位数', () => {
+  const store = new Store(':memory:');
+  const group = '780000000000000123';
+  const members = [
+    ['780000000000010001', '测试系列第一季', 10, 100, 10, 1, 10],
+    ['780000000000010002', '测试系列第二季', 20, 400, 31, 2, 20],
+    ['780000000000010003', '测试系列第三季', 30, null, 20, 3, 30],
+    ['780000000000010004', '测试系列第四季', 40, 300, 30, 4, 40]
+  ];
+  for (const [id, name, episodes, heat, favorites, likes, ratingCount] of members) {
+    store.upsertFromDetail({
+      id, name, episodes, groupId: group, groupOfficial: 4, firstVisible: Math.floor(NOW / 1000) - DAY_SEC,
+      tags: [], cast: [], related: [], heat, favorites, likes, rating: 9, ratingCount
+    }, NOW);
+  }
+  store.prep('UPDATE series SET heat_d1 = 10, fav_d1 = 5, like_d1 = 100, heat_d7 = -10, fav_d7 = 100, like_d7 = -50 WHERE id = @id').run({ id: members[0][0] });
+  store.prep('UPDATE series SET heat_d1 = NULL, fav_d1 = 15, like_d1 = NULL, heat_d7 = 0, fav_d7 = 200, like_d7 = 200 WHERE id = @id').run({ id: members[1][0] });
+  store.prep('UPDATE series SET heat_d1 = 30, fav_d1 = 25, like_d1 = 300, heat_d7 = NULL, fav_d7 = 300, like_d7 = NULL WHERE id = @id').run({ id: members[2][0] });
+  store.prep('UPDATE series SET heat_d1 = 20, fav_d1 = 35, like_d1 = 200, heat_d7 = 10, fav_d7 = 400, like_d7 = 100 WHERE id = @id').run({ id: members[3][0] });
+
+  const g = store.recomputeGroup(`g:${group}`, NOW);
+  assert.equal(g.total_episodes, 100);
+  assert.equal(g.heat, 300); // 忽略空值后 [100, 300, 400] -> 300
+  assert.equal(g.favorites, 25); // [10, 20, 30, 31] -> 25
+  assert.equal(g.likes, 3); // [1, 2, 3, 4] -> 2.5，四舍五入为 3
+  assert.equal(g.rating_count, 100);
+  assert.equal(g.heat_d1, 20); // 忽略空值后 [10, 20, 30] -> 20
+  assert.equal(g.fav_d1, 20); // [5, 15, 25, 35] -> 20
+  assert.equal(g.like_d1, 200); // 忽略空值后 [100, 200, 300] -> 200
+  assert.equal(g.heat_d7, 0); // [-10, 0, 10] -> 0
+  assert.equal(g.fav_d7, 250); // [100, 200, 300, 400] -> 250
+  assert.equal(g.like_d7, 100); // 忽略空值后 [-50, 100, 200] -> 100
+
+  const singleId = '780000000000010009';
+  store.upsertFromDetail({
+    id: singleId, name: '单季剧', episodes: 12, firstVisible: Math.floor(NOW / 1000) - DAY_SEC,
+    tags: [], cast: [], related: [], heat: 123, favorites: 45, likes: 67, rating: 9, ratingCount: 8
+  }, NOW);
+  store.prep('UPDATE series SET heat_d1 = 6, fav_d1 = 7, like_d1 = 10, heat_d7 = 8, fav_d7 = 9, like_d7 = 11 WHERE id = @id').run({ id: singleId });
+  const single = store.recomputeGroup(`s:${singleId}`, NOW);
+  assert.equal(single.heat, 123);
+  assert.equal(single.favorites, 45);
+  assert.equal(single.likes, 67);
+  assert.equal(single.heat_d1, 6);
+  assert.equal(single.fav_d1, 7);
+  assert.equal(single.like_d1, 10);
+  assert.equal(single.heat_d7, 8);
+  assert.equal(single.fav_d7, 9);
+  assert.equal(single.like_d7, 11);
+});
+
+test('已有数据库启动时自动回填多季中位数指标', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hg-median-'));
+  const file = path.join(dir, 'test.db');
+  let store;
+  try {
+    store = new Store(file);
+    SEASONS.forEach(([id, name, eps], i) => {
+      store.upsertFromDetail(detail(id, name, eps, i), NOW);
+      store.prep('UPDATE series SET heat_d1 = @v WHERE id = @id').run({ id, v: i + 1 });
+    });
+    store.recomputeGroup(`g:${GROUP}`, NOW);
+    store.prep(`
+      UPDATE groups SET heat = 9000000, favorites = 450000, likes = 180000, heat_d1 = 123
+      WHERE gkey = @k
+    `).run({ k: `g:${GROUP}` });
+    store.prep("DELETE FROM meta WHERE name = 'groups:metrics:median-v1'").run();
+    store.close();
+
+    store = new Store(file);
+    const g = store.prep('SELECT * FROM groups WHERE gkey = @k').get({ k: `g:${GROUP}` });
+    assert.equal(g.heat, 5000000);
+    assert.equal(g.favorites, 50000);
+    assert.equal(g.likes, 20000);
+    assert.equal(g.heat_d1, 5);
+    assert.equal(store.getMeta('groups:metrics:median-v1', false), true);
+  } finally {
+    store?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('先从榜单看到、后抓到详情的季会从单剧行并入系列', () => {
@@ -112,6 +201,9 @@ test('短剧大全：多季合并、搜季名、按总集数筛选', () => {
   let r = a.scan({});
   assert.equal(r.total, 2);
   assert.equal(r.items[0].title, '再婚关系'); // 热度最高
+  assert.equal(r.items[1].heat, 5000000);
+  assert.equal(r.items[1].favorites, 50000);
+  assert.equal(r.items[1].likes, 20000);
   r = a.scan({ q: '第八季' });
   assert.equal(r.total, 1);
   assert.equal(r.items[0].title, '满院亲戚全是上古大妖');
