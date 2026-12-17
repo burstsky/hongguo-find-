@@ -2,6 +2,8 @@
 (function () {
   'use strict';
   const TYPE_NAMES = { comic: '漫剧', real: '真人短剧', ai: 'AI短剧' };
+  const API_TIMEOUT_MS = 10000;
+  const API_RETRIES = 2;
 
   function esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -46,16 +48,78 @@
     return Number(r).toFixed(1);
   }
 
-  async function api(path, options) {
-    const res = await fetch(path, options);
-    let data = null;
-    try { data = await res.json(); } catch { /* 非 JSON */ }
-    if (!res.ok) {
-      const error = new Error(data?.error || `请求失败（HTTP ${res.status}）`);
-      error.data = data;
+  function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  async function requestOnce(path, options, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(path, { ...options, signal: controller.signal });
+      const text = await res.text();
+      let data = null;
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          const error = new Error('响应数据不完整');
+          error.retryable = true;
+          throw error;
+        }
+      }
+      if (!res.ok) {
+        const error = new Error(data?.error || `请求失败（HTTP ${res.status}）`);
+        error.data = data;
+        error.status = res.status;
+        error.retryable = res.status >= 500 && res.status !== 501;
+        throw error;
+      }
+      return data;
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        const timeoutError = new Error('请求超时');
+        timeoutError.retryable = true;
+        throw timeoutError;
+      }
+      if (error?.name === 'TypeError') {
+        const networkError = new Error('网络连接失败，请稍后重试');
+        networkError.retryable = true;
+        throw networkError;
+      }
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
-    return data;
+  }
+
+  async function api(path, options = {}) {
+    const { timeoutMs = API_TIMEOUT_MS, retries, ...fetchOptions } = options;
+    const method = String(fetchOptions.method || 'GET').toUpperCase();
+    const idempotent = method === 'GET' || method === 'HEAD';
+    const maxRetries = idempotent ? (retries ?? API_RETRIES) : 0;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await requestOnce(path, fetchOptions, timeoutMs);
+      } catch (error) {
+        if (!error.retryable || attempt >= maxRetries) throw error;
+        await wait(300 * 2 ** attempt);
+      }
+    }
+  }
+
+  const metaCache = new Map();
+
+  function meta(filters = false) {
+    const key = filters ? 'filters' : 'base';
+    if (!metaCache.has(key)) {
+      const promise = api(filters ? '/api/meta?filters=1' : '/api/meta').catch(error => {
+        metaCache.delete(key);
+        throw error;
+      });
+      metaCache.set(key, promise);
+    }
+    return metaCache.get(key);
   }
 
   function params() {
@@ -93,12 +157,13 @@
         </nav>
         <span class="header-meta" id="header-meta"></span>
       </div>`;
-    api('/api/meta').then(meta => {
-      const c = meta.counts;
-      document.getElementById('header-meta').textContent = `已收录 ${int(c.seriesOnline)} 部 · ${int(c.groups)} 个系列`;
-      window.dispatchEvent(new CustomEvent('hg:meta', { detail: meta }));
+    meta(active === 'scan').then(info => {
+      const c = info.counts;
+      const badge = document.getElementById('header-meta');
+      if (badge) badge.textContent = `已收录 ${int(c.seriesOnline)} 部 · ${int(c.groups)} 个系列`;
+      window.dispatchEvent(new CustomEvent('hg:meta', { detail: info }));
     }).catch(() => {});
   }
 
-  window.HG = { TYPE_NAMES, esc, thumb, wan, delta, int, date, rating, api, params, setParams, seasonsText, renderHeader };
+  window.HG = { TYPE_NAMES, esc, thumb, wan, delta, int, date, rating, api, meta, params, setParams, seasonsText, renderHeader };
 })();

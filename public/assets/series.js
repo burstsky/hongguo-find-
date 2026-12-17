@@ -128,7 +128,7 @@
     }
     if (!silent) main.innerHTML = '<div class="loading">加载中…</div>';
     try {
-      render(await api(`/api/series/${encodeURIComponent(id)}${refresh ? '?refresh=1' : ''}`));
+      render(await api(`/api/series/${encodeURIComponent(id)}${refresh ? '?refresh=1' : ''}`, { timeoutMs: 30000, retries: 1 }));
     } catch (error) {
       main.innerHTML = `<div class="error">${esc(error.message)}</div>`;
     }

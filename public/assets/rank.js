@@ -1,7 +1,7 @@
 /* 排行榜页 */
 (function () {
   'use strict';
-  const { esc, thumb, wan, delta, int, api, params, setParams, seasonsText, renderHeader } = HG;
+  const { esc, thumb, wan, delta, int, api, meta: getMeta, params, setParams, seasonsText, renderHeader } = HG;
   renderHeader('rank');
 
   const $ = id => document.getElementById(id);
@@ -15,10 +15,11 @@
   let data = null;
 
   async function start() {
+    $('list').innerHTML = '<div class="loading">加载中…</div>';
     try {
-      meta = await api('/api/meta');
+      meta = await getMeta();
     } catch (error) {
-      $('list').innerHTML = `<div class="error">${esc(error.message)}</div>`;
+      $('list').innerHTML = `<div class="error">${esc(error.message)} <button class="opt" data-retry="meta">重试</button></div>`;
       return;
     }
     await load();
@@ -45,7 +46,7 @@
     try {
       data = await api(`/api/rank?board=${encodeURIComponent(state.board)}&kind=${encodeURIComponent(state.kind)}&day=${encodeURIComponent(state.day)}`);
     } catch (error) {
-      $('list').innerHTML = `<div class="error">${esc(error.message)}</div>`;
+      $('list').innerHTML = `<div class="error">${esc(error.message)} <button class="opt" data-retry="rank">重试</button></div>`;
       return;
     }
     if (!data.day) {
@@ -153,7 +154,9 @@
   document.addEventListener('click', event => {
     const el = event.target.closest('button');
     if (!el) return;
-    if (el.dataset.board) {
+    if (el.dataset.retry) {
+      return el.dataset.retry === 'meta' ? start() : load();
+    } else if (el.dataset.board) {
       state.board = el.dataset.board;
       state.kind = 'all';
       state.day = '';

@@ -50,8 +50,39 @@
     <div class="grid-2" id="panels"><div class="loading">加载中…</div></div>
   </main>
   <footer>每 5 秒自动刷新</footer>
-  <script src="/assets/common.js"></script>
-  <script src="/assets/status.js?v=9"></script>
-  <script src="/assets/proxies.js?v=9"></script>
+  <script>
+  (function () {
+    var files = ['/assets/common.js', '/assets/status.js', '/assets/proxies.js'];
+    var timeout = 8000;
+    var maxRetries = 3;
+    function load(src, attempt) {
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, timeout);
+      return fetch(src, { signal: controller.signal, cache: attempt ? 'reload' : 'default' })
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.text();
+        })
+        .then(function (code) {
+          clearTimeout(timer);
+          return code;
+        }, function (error) {
+          clearTimeout(timer);
+          if (attempt < maxRetries) return load(src, attempt + 1);
+          throw error;
+        });
+    }
+    Promise.all(files.map(function (file) { return load(file, 0); })).then(function (codes) {
+      codes.forEach(function (code, index) {
+        var script = document.createElement('script');
+        script.textContent = code + '\n//# sourceURL=' + files[index];
+        document.body.appendChild(script);
+      });
+    }, function () {
+      var target = document.getElementById('list') || document.getElementById('main') || document.getElementById('panels');
+      if (target) target.innerHTML = '<div class="error">页面资源加载失败，请检查网络后 <button class="opt" onclick="location.reload()">重试</button></div>';
+    });
+  })();
+  </script>
 </body>
 </html>

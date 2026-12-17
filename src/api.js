@@ -94,23 +94,25 @@ class Api {
     return value;
   }
 
-  meta() {
+  meta({ filters = true } = {}) {
     const store = this.store;
-    const daysOf = store.prep('SELECT day FROM rank_days WHERE board = @board AND kind = @kind ORDER BY day DESC LIMIT 60');
+    const today = bjDay();
+    const counts = this.counts();
     const boards = BOARDS.map(b => ({
       board: b.board,
       name: b.name,
       metric: b.metric,
       desc: b.desc,
-      kinds: b.kinds.map(kind => ({ kind, name: KIND_NAMES[kind], days: daysOf.all({ board: b.board, kind }).map(r => r.day) }))
+      kinds: b.kinds.map(kind => ({ kind, name: KIND_NAMES[kind] }))
     }));
+    if (!filters) return { today, boards, counts, typeNames: TYPE_NAMES };
     const genres = {};
     for (const type of ['comic', 'real', 'ai']) genres[type] = store.getMeta(`genres:${type}`, []);
     const bigLabels = new Set(Object.values(genres).flatMap(items => items.map(item => item.label)));
     const subGenres = store.prep('SELECT tag, count FROM tag_counts WHERE count > 0 ORDER BY count DESC, tag ASC').all()
       .filter(row => !bigLabels.has(row.tag))
       .map(row => ({ label: row.tag, count: row.count }));
-    return { now: Date.now(), today: bjDay(), boards, genres, subGenres, counts: this.counts(), typeNames: TYPE_NAMES };
+    return { today, boards, genres, subGenres, counts, typeNames: TYPE_NAMES };
   }
 
   // ------------------------------------------------------------------ 排行榜
@@ -128,11 +130,11 @@ class Api {
     const nowMs = Date.now();
 
     const rows = store.prep(`
-      SELECT e.rank, e.id, e.metric, e.metric_text, e.heat AS e_heat, e.favorites AS e_fav, e.likes AS e_likes, e.rating AS e_rating,
+      SELECT e.rank, e.id, e.metric, e.heat AS e_heat, e.favorites AS e_fav, e.likes AS e_likes, e.rating AS e_rating,
         e.rating_count AS e_rc, e.shares AS e_shares, e.episodes AS e_eps, e.status_tags,
-        s.name, s.type, s.episodes, s.episodes_total, s.episode_text, s.finished, s.first_visible, s.id_time, s.intro, s.tags,
-        s.actors, s.novel, s.next_season, s.group_id, s.group_official, s.season_no, s.offline, s.upcoming, s.rank_label, s.cover,
-        g.gkey, g.title AS g_title, g.seasons_found, g.seasons_official, g.seasons_released, g.total_episodes
+        s.name, s.type, s.episodes, s.finished, s.first_visible, s.intro, s.tags,
+        s.novel, s.group_id, s.offline, s.cover,
+        g.gkey, g.seasons_found, g.seasons_official, g.total_episodes
       FROM rank_entries e
       LEFT JOIN series s ON s.id = e.id
       LEFT JOIN groups g ON g.gkey = CASE WHEN s.group_id IS NOT NULL THEN 'g:' || s.group_id ELSE 's:' || e.id END
@@ -181,6 +183,7 @@ class Api {
     const weekFirst = store.prep(`SELECT favorites FROM stats WHERE id = @id AND day > @d7 AND day < @day AND favorites IS NOT NULL ORDER BY day ASC LIMIT 1`);
     const d7 = dayAdd(cur.day, -7);
 
+    let best = null;
     const items = rows.map(r => {
       const p = prevMap.get(r.id);
       let move = null;
@@ -209,11 +212,11 @@ class Api {
         const w = weekStat.get({ id: r.id, d7, min7: dayAdd(cur.day, -10) }) || weekFirst.get({ id: r.id, d7, day: cur.day });
         if (w) fav7 = fav - w.favorites;
       }
+      if (fav7 != null && fav7 > 0 && (!best || fav7 > best.fav7)) best = { name: r.name || '', fav7 };
       const s = streak(r.id);
       const days = onlineDays(r.first_visible, nowMs);
       return {
         rank: r.rank,
-        prevRank: p ? p.rank : null,
         move,
         moveBy,
         daysOnBoard: s.days,
@@ -224,19 +227,14 @@ class Api {
         type: r.type,
         typeName: TYPE_NAMES[r.type] || '',
         episodes: r.e_eps ?? r.episodes,
-        episodesTotal: r.episodes_total,
-        episodeText: r.episode_text,
         finished: r.finished,
-        firstVisible: r.first_visible,
         onlineDays: days,
         group: this.groupBrief(r),
         metric: r.metric,
-        metricText: r.metric_text,
         heat,
         heatDelta,
         favorites: fav,
         favDelta,
-        fav7,
         likes: r.e_likes,
         rating: r.e_rating,
         ratingCount: r.e_rc,
@@ -244,11 +242,8 @@ class Api {
         statusTags: splitTags(r.status_tags),
         intro: r.intro,
         tags: splitTags(r.tags).slice(0, 6),
-        actors: r.actors,
         novel: r.novel,
-        nextSeason: r.next_season,
-        offline: r.offline,
-        upcoming: r.upcoming
+        offline: r.offline
       };
     });
 
@@ -272,7 +267,6 @@ class Api {
     else summary += '：这是本站记录的第一个榜日，从下一个榜日起显示名次升降与日增';
     if (items[0]) summary += `，榜首《${items[0].name}》`;
     summary += '。';
-    const best = items.filter(it => it.fav7 != null && it.fav7 > 0).sort((a, b) => b.fav7 - a.fav7)[0];
     if (best) summary += `近 7 天收藏涨得最多的是《${best.name}》（+${formatWan(best.fav7)}）。`;
 
     return { ...base, day: cur.day, prevDay: prev?.day || null, updatedText: cur.updated_text, fetchedAt: cur.fetched_at, items, dropped, counts, summary };
@@ -283,14 +277,11 @@ class Api {
     const found = r.seasons_found || 0;
     const official = r.seasons_official || null;
     const multi = Boolean(r.group_id) && (found > 1 || (official || 0) > 1);
+    if (!multi) return null;
     return {
-      key: r.gkey,
-      title: r.g_title,
-      multi,
+      multi: true,
       seasonsFound: found,
-      seasonsReleased: r.seasons_released || 0,
       seasonsOfficial: official,
-      complete: !official || found >= official,
       totalEpisodes: r.total_episodes ?? null
     };
   }
@@ -539,7 +530,6 @@ class Api {
     const retrying = store.prep(`SELECT COUNT(*) AS n, MIN(next_try) AS next, MAX(attempts) AS maxAttempts FROM detail_queue WHERE attempts > 0`).get();
     const retryErrors = store.prep(`SELECT id, attempts, next_try, last_error FROM detail_queue WHERE attempts > 0 ORDER BY seq DESC LIMIT 5`).all();
     return {
-      now: Date.now(),
       counts: this.counts(),
       queueByPriority,
       retrying: { count: retrying.n, nextTry: retrying.next, maxAttempts: retrying.maxAttempts, latest: retryErrors },

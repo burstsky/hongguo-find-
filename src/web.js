@@ -3,11 +3,17 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
+const crypto = require('node:crypto');
 const { ProxyInputError } = require('./proxies');
 const { AdminAuthError, COOKIE_NAME } = require('./admin-auth');
 
 const MAX_PROXY_BODY = 64 * 1024;
 const MAX_LOGIN_BODY = 4 * 1024;
+const COMPRESS_MIN_BYTES = 512;
+const STATIC_CACHE_SECONDS = 300;
+const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
+const ASSET_REF = /(["'])(\/assets\/[A-Za-z0-9._/-]+)(?:\?[^"']*)?\1/g;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -18,15 +24,147 @@ const TYPES = {
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8'
 };
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.txt']);
 
-function sendJson(res, status, data, headers = {}) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
-    ...headers,
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store'
+function compress(buffer, encoding, quality) {
+  if (encoding === 'br') {
+    return zlib.brotliCompressSync(buffer, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality } });
+  }
+  if (encoding === 'gzip') return zlib.gzipSync(buffer, { level: quality });
+  return buffer;
+}
+
+function preferredEncoding(req) {
+  const header = req?.headers?.['accept-encoding'];
+  if (!header) return null;
+  const weights = new Map();
+  for (const part of String(header).split(',')) {
+    const [name, ...params] = part.trim().toLowerCase().split(';');
+    if (!name) continue;
+    let q = 1;
+    for (const param of params) {
+      const match = /^\s*q=([0-9.]+)\s*$/.exec(param);
+      if (match) q = Number(match[1]);
+    }
+    weights.set(name, q);
+  }
+  const weight = name => (weights.has(name) ? weights.get(name) : (weights.get('*') ?? 0));
+  if (weight('br') > 0) return 'br';
+  if (weight('gzip') > 0) return 'gzip';
+  return null;
+}
+
+function contentHash(buffer) {
+  return crypto.createHash('sha1').update(buffer).digest('hex').slice(0, 16);
+}
+
+function etagMatches(req, etag) {
+  const header = req?.headers?.['if-none-match'];
+  if (!header) return false;
+  const bare = value => value.trim().replace(/^W\//, '');
+  const expected = bare(etag);
+  return String(header).split(',').some(part => part.trim() === '*' || bare(part) === expected);
+}
+
+function sendBody(req, res, status, raw, options = {}) {
+  const compressible = options.compressible !== false;
+  const baseHeaders = {
+    ...(options.headers || {}),
+    'Content-Type': options.contentType,
+    'Cache-Control': options.cacheControl || 'no-store'
+  };
+  if (options.etag) baseHeaders.ETag = options.etag;
+  if (compressible) baseHeaders.Vary = 'Accept-Encoding';
+  if (status === 200 && options.etag && etagMatches(req, options.etag)) {
+    res.writeHead(304, baseHeaders);
+    return res.end();
+  }
+
+  let encoding = null;
+  let body = raw;
+  if (compressible && raw.length >= COMPRESS_MIN_BYTES) {
+    const preferred = preferredEncoding(req);
+    if (preferred) {
+      if (options.encoded) {
+        if (options.encoded[preferred]) {
+          body = options.encoded[preferred];
+          encoding = preferred;
+        }
+      } else {
+        const candidate = compress(raw, preferred, options.compressionQuality ?? 6);
+        if (candidate.length < raw.length) {
+          body = candidate;
+          encoding = preferred;
+        }
+      }
+    }
+  }
+
+  const headers = { ...baseHeaders, 'Content-Length': body.length };
+  if (encoding) headers['Content-Encoding'] = encoding;
+  res.writeHead(status, headers);
+  if (req.method === 'HEAD') return res.end();
+  return res.end(body);
+}
+
+function sendJson(req, res, status, data, headers = {}, options = {}) {
+  const body = Buffer.from(JSON.stringify(data), 'utf8');
+  return sendBody(req, res, status, body, {
+    contentType: 'application/json; charset=utf-8',
+    cacheControl: options.cacheControl || 'no-store',
+    etag: options.etag ? `W/"${contentHash(body)}"` : null,
+    headers,
+    compressible: true,
+    compressionQuality: 6
   });
-  res.end(body);
+}
+
+function sendPublicJson(req, res, data, cacheControl) {
+  return sendJson(req, res, 200, data, {}, { cacheControl, etag: true });
+}
+
+function loadStaticFiles(publicDir) {
+  const files = new Map();
+  if (!publicDir || !fs.existsSync(publicDir)) return files;
+  const entries = [];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) entries.push(full);
+    }
+  };
+  walk(publicDir);
+  for (const full of entries) {
+    const rel = path.relative(publicDir, full).split(path.sep).join('/');
+    const raw = fs.readFileSync(full);
+    const ext = path.extname(full).toLowerCase();
+    files.set(rel, {
+      raw,
+      ext,
+      type: TYPES[ext] || 'application/octet-stream',
+      hash: contentHash(raw),
+      compressible: COMPRESSIBLE.has(ext)
+    });
+  }
+  for (const file of files.values()) {
+    if (file.ext !== '.html') continue;
+    const html = file.raw.toString('utf8').replace(ASSET_REF, (match, quote, ref) => {
+      const asset = files.get(ref.slice(1));
+      if (!asset) return match;
+      return `${quote}${ref}?v=${asset.hash}${quote}`;
+    });
+    file.raw = Buffer.from(html, 'utf8');
+    file.hash = contentHash(file.raw);
+  }
+  for (const file of files.values()) {
+    if (!file.compressible || file.raw.length < COMPRESS_MIN_BYTES) continue;
+    const br = compress(file.raw, 'br', 11);
+    const gzip = compress(file.raw, 'gzip', 9);
+    if (br.length < file.raw.length) file.br = br;
+    if (gzip.length < file.raw.length) file.gzip = gzip;
+  }
+  return files;
 }
 
 function isLocal(req) {
@@ -89,41 +227,42 @@ async function readProxyBody(req) {
 function createWebServer({ api, scheduler, crawler, config, proxies, adminAuth, log = () => {} }) {
   const publicDir = config.publicDir;
   if (!adminAuth) throw new Error('createWebServer 缺少管理员认证组件');
+  const staticFiles = loadStaticFiles(publicDir);
 
   async function handleAdminLogin(req, res) {
-    if (req.method !== 'POST') return sendJson(res, 405, { error: '仅支持 POST' });
-    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: '拒绝跨站登录请求' });
+    if (req.method !== 'POST') return sendJson(req, res, 405, { error: '仅支持 POST' });
+    if (!isSameOriginRequest(req)) return sendJson(req, res, 403, { error: '拒绝跨站登录请求' });
     if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-      return sendJson(res, 415, { error: '请求需使用 application/json' });
+      return sendJson(req, res, 415, { error: '请求需使用 application/json' });
     }
     try {
       const body = await readJsonBody(req, MAX_LOGIN_BODY);
-      if (!body) return sendJson(res, 413, { error: '登录请求过大' });
+      if (!body) return sendJson(req, res, 413, { error: '登录请求过大' });
       const session = await adminAuth.login({
         username: body.username,
         password: body.password,
         ip: clientAddress(req)
       });
       const maxAgeSeconds = Math.max(1, Math.floor((session.expiresAt - Date.now()) / 1000));
-      return sendJson(res, 200, {
+      return sendJson(req, res, 200, {
         ok: true,
         username: adminAuth.username
       }, { 'Set-Cookie': sessionCookie(req, session.token, maxAgeSeconds) });
     } catch (error) {
       if (error instanceof AdminAuthError) {
         if (error.status === 401) log(`管理员登录失败 ip=${clientAddress(req)}`);
-        return sendJson(res, error.status, { error: error.message });
+        return sendJson(req, res, error.status, { error: error.message });
       }
       log(`管理员登录异常 ${error.name}`);
-      return sendJson(res, 500, { error: '管理员登录失败' });
+      return sendJson(req, res, 500, { error: '管理员登录失败' });
     }
   }
 
   function handleAdminSession(req, res) {
-    if (req.method !== 'GET') return sendJson(res, 405, { error: '仅支持 GET' });
-    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: '拒绝跨站请求' });
+    if (req.method !== 'GET') return sendJson(req, res, 405, { error: '仅支持 GET' });
+    if (!isSameOriginRequest(req)) return sendJson(req, res, 403, { error: '拒绝跨站请求' });
     const session = adminAuth.authenticate(req);
-    return sendJson(res, 200, {
+    return sendJson(req, res, 200, {
       configured: adminAuth.configured,
       authenticated: Boolean(session),
       username: session?.username || null
@@ -131,30 +270,30 @@ function createWebServer({ api, scheduler, crawler, config, proxies, adminAuth, 
   }
 
   function handleAdminLogout(req, res) {
-    if (req.method !== 'POST') return sendJson(res, 405, { error: '仅支持 POST' });
-    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: '拒绝跨站请求' });
+    if (req.method !== 'POST') return sendJson(req, res, 405, { error: '仅支持 POST' });
+    if (!isSameOriginRequest(req)) return sendJson(req, res, 403, { error: '拒绝跨站请求' });
     adminAuth.logout(req);
-    return sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie(req) });
+    return sendJson(req, res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie(req) });
   }
 
   async function handleProxies(req, res) {
-    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: '拒绝跨站请求' });
-    if (!adminAuth.authenticate(req)) return sendJson(res, 401, { error: '请先登录管理员' });
+    if (!isSameOriginRequest(req)) return sendJson(req, res, 403, { error: '拒绝跨站请求' });
+    if (!adminAuth.authenticate(req)) return sendJson(req, res, 401, { error: '请先登录管理员' });
     try {
       if (req.method === 'GET') {
-        return sendJson(res, 200, typeof proxies.managementState === 'function' ? proxies.managementState() : proxies.state());
+        return sendJson(req, res, 200, typeof proxies.managementState === 'function' ? proxies.managementState() : proxies.state());
       }
-      if (req.method !== 'POST') return sendJson(res, 405, { error: '仅支持 GET 和 POST' });
+      if (req.method !== 'POST') return sendJson(req, res, 405, { error: '仅支持 GET 和 POST' });
       if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-        return sendJson(res, 415, { error: '请求需使用 application/json' });
+        return sendJson(req, res, 415, { error: '请求需使用 application/json' });
       }
       const body = await readProxyBody(req);
-      if (!body) return sendJson(res, 413, { error: '请求体不能超过 64 KiB' });
-      return sendJson(res, 200, await proxies.execute(body));
+      if (!body) return sendJson(req, res, 413, { error: '请求体不能超过 64 KiB' });
+      return sendJson(req, res, 200, await proxies.execute(body));
     } catch (error) {
-      if (error instanceof ProxyInputError) return sendJson(res, 400, { error: error.message });
+      if (error instanceof ProxyInputError) return sendJson(req, res, 400, { error: error.message });
       log('代理管理请求失败 ' + error.name);
-      return sendJson(res, 500, { error: '代理管理请求失败' });
+      return sendJson(req, res, 500, { error: '代理管理请求失败' });
     }
   }
 
@@ -169,64 +308,80 @@ function createWebServer({ api, scheduler, crawler, config, proxies, adminAuth, 
       if (values.length > 1) q[key] = values;
     }
     const p = url.pathname;
-    if (req.method === 'GET' && p === '/api/meta') return sendJson(res, 200, api.meta());
-    if (req.method === 'GET' && p === '/api/rank') return sendJson(res, 200, api.rank(q));
+    if (req.method === 'GET' && p === '/api/meta') {
+      return sendPublicJson(req, res, api.meta({ filters: q.filters === '1' }), 'public, max-age=30');
+    }
+    if (req.method === 'GET' && p === '/api/rank') {
+      return sendPublicJson(req, res, api.rank(q), 'public, max-age=30');
+    }
     if (req.method === 'GET' && p === '/api/scan') {
       const data = api.scan(q);
-      return sendJson(res, data.status || 200, data);
+      if (data.status && data.status !== 200) return sendJson(req, res, data.status, data);
+      return sendPublicJson(req, res, data, 'public, max-age=30');
     }
-    if (req.method === 'GET' && p === '/api/status') return sendJson(res, 200, api.status());
+    if (req.method === 'GET' && p === '/api/status') return sendPublicJson(req, res, api.status(), 'no-cache');
     let m;
     if (req.method === 'GET' && (m = /^\/api\/series\/(\d{6,30})$/.exec(p))) {
       const data = await api.series(m[1], { refresh: q.refresh === '1' });
-      return sendJson(res, data.status || 200, data);
+      if (data.status && data.status !== 200) return sendJson(req, res, data.status, data);
+      return sendPublicJson(req, res, data, 'no-cache');
     }
     if (req.method === 'POST' && p === '/api/admin/run') {
-      if (!isLocal(req)) return sendJson(res, 403, { error: '只允许在本机操作' });
-      if (!config.crawlEnabled) return sendJson(res, 400, { error: '当前以只读模式运行（--no-crawl），不能启动抓取任务' });
+      if (!isLocal(req)) return sendJson(req, res, 403, { error: '只允许在本机操作' });
+      if (!config.crawlEnabled) return sendJson(req, res, 400, { error: '当前以只读模式运行（--no-crawl），不能启动抓取任务' });
       try {
         const queued = scheduler.run(q.job);
-        return sendJson(res, 200, { ok: true, queued });
+        return sendJson(req, res, 200, { ok: true, queued });
       } catch (error) {
-        return sendJson(res, 400, { error: error.message });
+        return sendJson(req, res, 400, { error: error.message });
       }
     }
     // 一次性补抓封面：只写详情页队列、不直接请求官网，所以不走串行的定时任务队列，立即生效
     if (req.method === 'POST' && p === '/api/admin/covers') {
-      if (!isLocal(req)) return sendJson(res, 403, { error: '只允许在本机操作' });
-      if (!config.crawlEnabled) return sendJson(res, 400, { error: '当前以只读模式运行（--no-crawl），不能启动抓取任务' });
-      return sendJson(res, 200, { ok: true, queued: api.enqueueMissingCovers() });
+      if (!isLocal(req)) return sendJson(req, res, 403, { error: '只允许在本机操作' });
+      if (!config.crawlEnabled) return sendJson(req, res, 400, { error: '当前以只读模式运行（--no-crawl），不能启动抓取任务' });
+      return sendJson(req, res, 200, { ok: true, queued: api.enqueueMissingCovers() });
     }
     if (req.method === 'POST' && p === '/api/admin/discover') {
-      if (!isLocal(req)) return sendJson(res, 403, { error: '只允许在本机操作' });
+      if (!isLocal(req)) return sendJson(req, res, 403, { error: '只允许在本机操作' });
       const result = await crawler.discoverGroup(String(q.group || ''), { force: true });
-      return sendJson(res, 200, result);
+      return sendJson(req, res, 200, result);
     }
-    return sendJson(res, 404, { error: '接口不存在' });
+    return sendJson(req, res, 404, { error: '接口不存在' });
   }
 
   function serveStatic(req, res, url) {
-    let rel = decodeURIComponent(url.pathname);
+    let rel;
+    try {
+      rel = decodeURIComponent(url.pathname);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Bad Request');
+    }
     if (rel === '/') rel = '/index.html';
     else if (!path.extname(rel)) rel = `${rel}.html`;
-    const file = path.normalize(path.join(publicDir, rel));
-    if (!file.startsWith(publicDir + path.sep)) {
-      res.writeHead(403);
+    if (!rel.startsWith('/') || rel.includes('..') || rel.includes('\\')) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Forbidden');
     }
-    fs.readFile(file, (error, data) => {
-      if (error) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-        return res.end('页面不存在');
-      }
-      const ext = path.extname(file);
-      res.writeHead(200, {
-        'Content-Type': TYPES[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.html' ? 'no-cache' : 'max-age=300',
+    const key = rel.slice(1);
+    const file = staticFiles.get(key);
+    if (!file) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('页面不存在');
+    }
+    const isHtml = file.ext === '.html';
+    const versioned = !isHtml && url.searchParams.get('v') === file.hash;
+    return sendBody(req, res, 200, file.raw, {
+      contentType: file.type,
+      cacheControl: isHtml ? 'no-cache' : versioned ? IMMUTABLE_CACHE : `public, max-age=${STATIC_CACHE_SECONDS}`,
+      etag: `W/"${file.hash}"`,
+      headers: {
         'X-Frame-Options': 'DENY',
         'Referrer-Policy': 'same-origin'
-      });
-      res.end(data);
+      },
+      compressible: file.compressible,
+      encoded: { br: file.br, gzip: file.gzip }
     });
   }
 
@@ -247,7 +402,7 @@ function createWebServer({ api, scheduler, crawler, config, proxies, adminAuth, 
       return serveStatic(req, res, url);
     } catch (error) {
       log(`请求出错 ${url.pathname}：${error.stack || error.message}`);
-      if (!res.headersSent) sendJson(res, 500, { error: error.message });
+      if (!res.headersSent) sendJson(req, res, 500, { error: error.message });
       else res.end();
     }
   });

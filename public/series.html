@@ -11,7 +11,39 @@
   <header id="site-header"></header>
   <main id="main"><div class="loading">加载中…（本地没有的剧会实时从红果官网获取）</div></main>
   <footer>数据来自红果短剧官网公开页面，仅供个人研究参考。封面缩略图直接引用红果官网图片 CDN，本站不下载、不存储任何图片与视频。</footer>
-  <script src="/assets/common.js"></script>
-  <script src="/assets/series.js"></script>
+  <script>
+  (function () {
+    var files = ['/assets/common.js', '/assets/series.js'];
+    var timeout = 8000;
+    var maxRetries = 3;
+    function load(src, attempt) {
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, timeout);
+      return fetch(src, { signal: controller.signal, cache: attempt ? 'reload' : 'default' })
+        .then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.text();
+        })
+        .then(function (code) {
+          clearTimeout(timer);
+          return code;
+        }, function (error) {
+          clearTimeout(timer);
+          if (attempt < maxRetries) return load(src, attempt + 1);
+          throw error;
+        });
+    }
+    Promise.all(files.map(function (file) { return load(file, 0); })).then(function (codes) {
+      codes.forEach(function (code, index) {
+        var script = document.createElement('script');
+        script.textContent = code + '\n//# sourceURL=' + files[index];
+        document.body.appendChild(script);
+      });
+    }, function () {
+      var target = document.getElementById('list') || document.getElementById('main') || document.getElementById('panels');
+      if (target) target.innerHTML = '<div class="error">页面资源加载失败，请检查网络后 <button class="opt" onclick="location.reload()">重试</button></div>';
+    });
+  })();
+  </script>
 </body>
 </html>

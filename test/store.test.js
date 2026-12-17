@@ -162,6 +162,10 @@ test('短剧大全：显示全部标签、多题材同时命中、自定义总�
   const meta = a.meta();
   assert.ok(!meta.subGenres.some(item => item.label === '爱情'));
   assert.equal(meta.subGenres.find(item => item.label === '直爽女主').count, 2);
+  const compact = a.meta({ filters: false });
+  assert.equal(compact.genres, undefined);
+  assert.equal(compact.subGenres, undefined);
+  assert.ok(compact.boards.every(board => board.kinds.every(kind => kind.days === undefined)));
 
   assert.equal(a.scan({ episodes: '>500' }).items.map(i => i.title).join(), '爱情直爽女主');
   assert.equal(a.scan({ episodes: '>=500' }).total, 2);
@@ -198,7 +202,22 @@ test('排行榜：名次升降、新进、回榜、跌出、日增与全系列�
   assert.equal(a.group.multi, true);
   assert.equal(a.group.totalEpisodes, 1652);
   assert.equal(a.group.seasonsOfficial, 9);
+  assert.deepEqual(Object.keys(a.group).sort(), ['multi', 'seasonsFound', 'seasonsOfficial', 'totalEpisodes']);
+  for (const field of ['actors', 'nextSeason', 'metricText', 'fav7', 'prevRank', 'episodeText', 'episodesTotal', 'firstVisible']) {
+    assert.equal(field in a, false);
+  }
   assert.match(r.summary, /1 部上升、1 部下降/);
+});
+
+test('排行榜单季条目不返回空的分组对象', () => {
+  const store = new Store(':memory:');
+  const id = '780000000000000099';
+  store.upsertFromDetail({ id, name: '单季剧', episodes: 80, firstVisible: Math.floor(NOW / 1000), tags: [], cast: [], related: [], heat: 100, favorites: 10 }, NOW);
+  store.recomputeGroup(`s:${id}`, NOW);
+  store.saveRank('hot', 'all', bjDay(NOW), '', [{ id, rank: 1, heat: 100, favorites: 10, metric: 100, metricText: '100热度', statusTags: [] }], NOW);
+  const item = api(store).rank({ board: 'hot', kind: 'all' }).items[0];
+  assert.equal(item.group, null);
+  assert.equal(item.name, '单季剧');
 });
 
 test('系列详情接口返回分季明细', async () => {
