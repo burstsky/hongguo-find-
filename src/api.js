@@ -1,6 +1,6 @@
 'use strict';
 /** 网站数据接口（JSON）。 */
-const { BOARDS, KIND_NAMES } = require('./crawler');
+const { BOARDS } = require('./crawler');
 const { orderSeasons } = require('./season');
 const { bjDay, dayAdd, dayDiff, onlineDays, splitTags, BJ_OFFSET_MS, DAY_MS } = require('./util');
 
@@ -104,8 +104,7 @@ class Api {
       board: b.board,
       name: b.name,
       metric: b.metric,
-      desc: b.desc,
-      kinds: b.kinds.map(kind => ({ kind, name: KIND_NAMES[kind] }))
+      desc: b.desc
     }));
     if (!filters) return { today, boards, counts, typeNames: TYPE_NAMES };
     const genres = {};
@@ -119,13 +118,12 @@ class Api {
 
   // ------------------------------------------------------------------ 排行榜
 
-  rank({ board = 'hot', kind = 'all', day = '' } = {}) {
+  rank({ board = 'hot', day = '' } = {}) {
     const store = this.store;
     const b = BOARDS.find(x => x.board === board) || BOARDS[0];
-    if (!b.kinds.includes(kind)) kind = 'all';
-    const days = store.prep('SELECT day, updated_text, fetched_at, count FROM rank_days WHERE board = @board AND kind = @kind ORDER BY day DESC LIMIT 120')
-      .all({ board: b.board, kind });
-    const base = { board: b.board, boardName: b.name, metric: b.metric, desc: b.desc, kind, kindName: KIND_NAMES[kind], days: days.map(d => d.day) };
+    const days = store.prep("SELECT day, updated_text, fetched_at, count FROM rank_days WHERE board = @board AND kind = 'all' ORDER BY day DESC LIMIT 120")
+      .all({ board: b.board });
+    const base = { board: b.board, boardName: b.name, metric: b.metric, desc: b.desc, days: days.map(d => d.day) };
     if (!days.length) return { ...base, day: null, items: [], dropped: [], counts: {}, summary: '' };
     const cur = days.find(d => d.day === day) || days[0];
     const prev = days.find(d => d.day < cur.day) || null;
@@ -140,20 +138,20 @@ class Api {
       FROM rank_entries e
       LEFT JOIN series s ON s.id = e.id
       LEFT JOIN groups g ON g.gkey = CASE WHEN s.group_id IS NOT NULL THEN 'g:' || s.group_id ELSE 's:' || e.id END
-      WHERE e.board = @board AND e.kind = @kind AND e.day = @day
+      WHERE e.board = @board AND e.kind = 'all' AND e.day = @day
       ORDER BY e.rank
-    `).all({ board: b.board, kind, day: cur.day });
+    `).all({ board: b.board, day: cur.day });
     const ids = rows.map(r => r.id);
     const idsJson = JSON.stringify(ids);
 
     const prevRows = prev
-      ? store.prep('SELECT id, rank, heat, favorites FROM rank_entries WHERE board = @board AND kind = @kind AND day = @day').all({ board: b.board, kind, day: prev.day })
+      ? store.prep("SELECT id, rank, heat, favorites FROM rank_entries WHERE board = @board AND kind = 'all' AND day = @day").all({ board: b.board, day: prev.day })
       : [];
     const prevMap = new Map(prevRows.map(r => [r.id, r]));
     const seenBefore = new Set(store.prep(`
       SELECT DISTINCT id FROM rank_entries
-      WHERE board = @board AND kind = @kind AND day < @day AND id IN (SELECT value FROM json_each(@ids))
-    `).all({ board: b.board, kind, day: cur.day, ids: idsJson }).map(r => r.id));
+      WHERE board = @board AND kind = 'all' AND day < @day AND id IN (SELECT value FROM json_each(@ids))
+    `).all({ board: b.board, day: cur.day, ids: idsJson }).map(r => r.id));
 
     // 在榜天数：从当前榜日往前数，相邻榜日连续在榜
     const window = days.filter(d => d.day <= cur.day).slice(0, 60).map(d => d.day);
@@ -161,8 +159,8 @@ class Api {
     if (window.length > 1) {
       for (const r of store.prep(`
         SELECT id, day FROM rank_entries
-        WHERE board = @board AND kind = @kind AND day >= @from AND day <= @to AND id IN (SELECT value FROM json_each(@ids))
-      `).all({ board: b.board, kind, from: window[window.length - 1], to: cur.day, ids: idsJson })) {
+        WHERE board = @board AND kind = 'all' AND day >= @from AND day <= @to AND id IN (SELECT value FROM json_each(@ids))
+      `).all({ board: b.board, from: window[window.length - 1], to: cur.day, ids: idsJson })) {
         if (!presence.has(r.id)) presence.set(r.id, new Set());
         presence.get(r.id).add(r.day);
       }
@@ -263,7 +261,7 @@ class Api {
       else counts.unknownType++;
     }
     const newRecent = items.filter(it => (it.move === 'new') && it.onlineDays != null && it.onlineDays <= 7).length;
-    const boardLabel = `红果${b.name}${kind === 'all' ? '' : `·${KIND_NAMES[kind]}`}`;
+    const boardLabel = `红果${b.name}`;
     let summary = `${cur.day} ${boardLabel}`;
     if (prev) summary += `：${counts.up} 部上升、${counts.down} 部下降、新进 ${counts.new} 部${counts.new ? `（${newRecent} 部上线 7 天内）` : ''}`;
     else summary += '：这是本站记录的第一个榜日，从下一个榜日起显示名次升降与日增';
@@ -484,10 +482,10 @@ class Api {
         .filter(u => !memberIds.has(u.id))
       : [];
     const history = store.prep('SELECT day, heat, favorites, likes, rating FROM stats WHERE id = @id ORDER BY day DESC LIMIT 60').all({ id }).reverse();
-    const latestDays = new Map(store.prep('SELECT board, kind, MAX(day) AS day FROM rank_days GROUP BY board, kind').all().map(r => [`${r.board}|${r.kind}`, r.day]));
-    const ranks = store.prep('SELECT board, kind, day, rank FROM rank_entries WHERE id = @id ORDER BY day DESC LIMIT 300').all({ id })
-      .filter(r => latestDays.get(`${r.board}|${r.kind}`) === r.day)
-      .map(r => ({ ...r, boardName: BOARDS.find(b => b.board === r.board)?.name || r.board, kindName: KIND_NAMES[r.kind] || r.kind }));
+    const latestDays = new Map(store.prep("SELECT board, MAX(day) AS day FROM rank_days WHERE kind = 'all' GROUP BY board").all().map(r => [r.board, r.day]));
+    const ranks = store.prep("SELECT board, day, rank FROM rank_entries WHERE id = @id AND kind = 'all' ORDER BY day DESC LIMIT 300").all({ id })
+      .filter(r => latestDays.get(r.board) === r.day)
+      .map(r => ({ ...r, boardName: BOARDS.find(b => b.board === r.board)?.name || r.board }));
     return {
       series: {
         id: row.id,

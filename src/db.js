@@ -764,7 +764,9 @@ class Store {
 
   // ---------------- 榜单 ----------------
 
-  saveRank(board, kind, day, updatedText, items, now = Date.now()) {
+  /** 榜单只记录“全部”榜（kind='all'），kind 列保留用于兼容旧数据库 */
+  saveRank(board, day, updatedText, items, now = Date.now()) {
+    const kind = 'all';
     this.tx(() => {
       this.prep('DELETE FROM rank_entries WHERE board = @board AND kind = @kind AND day = @day').run({ board, kind, day });
       const insert = this.prep(`

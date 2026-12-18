@@ -9,8 +9,18 @@
     ['', '全部'], ['up', '上升'], ['down', '下降'], ['flat', '持平'], ['new', '新进'], ['new7', '上线 7 天内'], ['back', '回榜']
   ];
   const TYPES = [['', '全部'], ['comic', '漫剧'], ['real', '真人短剧'], ['ai', 'AI短剧']];
+  const TYPE_KEYS = new Set(TYPES.map(([key]) => key).filter(Boolean));
   const init = params();
-  const state = { board: init.board || 'hot', kind: init.kind || 'all', day: init.day || '', move: init.move || '', type: init.type || '' };
+  function readState(query) {
+    return {
+      board: query.board || 'hot',
+      day: query.day || '',
+      move: query.move || '',
+      type: TYPE_KEYS.has(query.type) ? query.type : TYPE_KEYS.has(query.kind) ? query.kind : ''
+    };
+  }
+  const state = readState(init);
+  if (init.kind) setParams(state, true);
   let meta = null;
   let data = null;
 
@@ -33,10 +43,6 @@
     $('board-tabs').innerHTML = meta.boards.map(b =>
       `<button class="tab ${b.board === state.board ? 'active' : ''}" data-board="${b.board}">${esc(b.name)}</button>`).join('');
     const b = boardInfo();
-    if (!b.kinds.some(k => k.kind === state.kind)) state.kind = 'all';
-    $('kind-tabs').innerHTML = b.kinds.length > 1
-      ? b.kinds.map(k => `<button class="tab ${k.kind === state.kind ? 'active' : ''}" data-kind="${k.kind}">${esc(k.name)}</button>`).join('')
-      : '';
     $('board-desc').textContent = `${b.name}：${b.desc}。`;
   }
 
@@ -44,7 +50,7 @@
     renderTabs();
     $('list').innerHTML = '<div class="loading">加载中…</div>';
     try {
-      data = await api(`/api/rank?board=${encodeURIComponent(state.board)}&kind=${encodeURIComponent(state.kind)}&day=${encodeURIComponent(state.day)}`);
+      data = await api(`/api/rank?board=${encodeURIComponent(state.board)}&day=${encodeURIComponent(state.day)}`);
     } catch (error) {
       $('list').innerHTML = `<div class="error">${esc(error.message)} <button class="opt" data-retry="rank">重试</button></div>`;
       return;
@@ -72,14 +78,10 @@
       const n = key === '' ? data.items.length : c[key] || 0;
       return `<button class="opt ${state.move === key ? 'active' : ''}" data-move="${key}">${label}<span class="count">${n}</span></button>`;
     }).join('') + (hasPrev ? `<button class="opt" data-dropped="1">跌出<span class="count">${c.dropped || 0}</span> ▾</button>` : '');
-    const showType = state.kind === 'all';
-    $('type-row').hidden = !showType;
-    if (showType) {
-      $('type-opts').innerHTML = TYPES.map(([key, label]) => {
-        const n = key === '' ? data.items.length : c[key] || 0;
-        return `<button class="opt ${state.type === key ? 'active' : ''}" data-type="${key}">${label}<span class="count">${n}</span></button>`;
-      }).join('');
-    }
+    $('type-opts').innerHTML = TYPES.map(([key, label]) => {
+      const n = key === '' ? data.items.length : c[key] || 0;
+      return `<button class="opt ${state.type === key ? 'active' : ''}" data-type="${key}">${label}<span class="count">${n}</span></button>`;
+    }).join('');
     $('dropped').innerHTML = data.dropped.length
       ? `<b>跌出榜单（与 ${esc(data.prevDay)} 相比）</b><ol>${data.dropped.map(d => `<li><a href="/series?id=${d.id}">${esc(d.name || d.id)}</a> <span class="result-meta">${esc(d.typeName)} · 上个榜日第 ${d.prevRank} 名</span></li>`).join('')}</ol>`
       : '没有跌出的剧。';
@@ -147,7 +149,7 @@
     let items = data.items;
     if (state.move === 'new7') items = items.filter(it => it.onlineDays != null && it.onlineDays <= 7);
     else if (state.move) items = items.filter(it => it.move === state.move);
-    if (state.type && state.kind === 'all') items = items.filter(it => it.type === state.type);
+    if (state.type) items = items.filter(it => it.type === state.type);
     $('list').innerHTML = items.length ? items.map(card).join('') : '<div class="empty">没有符合条件的剧</div>';
   }
 
@@ -158,13 +160,8 @@
       return el.dataset.retry === 'meta' ? start() : load();
     } else if (el.dataset.board) {
       state.board = el.dataset.board;
-      state.kind = 'all';
       state.day = '';
       state.move = '';
-      state.type = '';
-    } else if (el.dataset.kind) {
-      state.kind = el.dataset.kind;
-      state.day = '';
       state.type = '';
     } else if (el.dataset.move !== undefined) {
       state.move = el.dataset.move;
@@ -190,7 +187,7 @@
   });
 
   window.addEventListener('popstate', () => {
-    Object.assign(state, { board: 'hot', kind: 'all', day: '', move: '', type: '' }, params());
+    Object.assign(state, readState(params()));
     load();
   });
 

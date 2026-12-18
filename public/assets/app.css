@@ -42,6 +42,7 @@ h1 { font-size: 24px; margin: 4px 0 6px; letter-spacing: .5px; }
 
 /* ---------------- 选项卡 / 筛选 ---------------- */
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.toolbar .tabs { margin: 0; }
 .tab { border: 1px solid var(--line); background: var(--card); color: var(--ink-2); border-radius: 999px; padding: 5px 14px; font-size: 13px; }
 .tab:hover { border-color: #d9dce1; color: var(--ink); }
 .tab.active { background: var(--ink); border-color: var(--ink); color: #fff; }

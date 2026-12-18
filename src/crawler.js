@@ -1,7 +1,7 @@
 'use strict';
 /**
  * 抓取任务：
- *  crawlRanks      官网 20 个榜单（7 种榜 × 全部/漫剧/真人剧/AI剧），每个最多 100 名 → 榜单快照
+ *  crawlRanks      官网 7 个榜单，每个最多 100 名 → 榜单快照
  *  crawlCategories 官网分类（漫剧/真人剧/AI剧 × 全部题材，每个筛选最多 800 部）→ 活跃剧的每日指标
  *  syncSitemap     官网站点地图（全部剧集编号，约 70 万）→ 待抓详情队列（全量补库）
  *  fetchDetail     详情页 → 上线时间、官方系列编号、已上线季数、原著、相关作品
@@ -19,19 +19,18 @@ const { baseKey, groupTitle, parseTitle } = require('./season');
 const { HttpError, isRetriable } = require('./http');
 
 const BOARDS = [
-  { board: 'hot', name: '热播榜', kinds: ['all', 'comic', 'real', 'ai'], metric: '热度', desc: '按红果内观看、互动等综合热度排序' },
-  { board: 'prestige', name: '臻果榜', kinds: ['all'], metric: '评分', desc: '已开分真人剧按评分排序' },
-  { board: 'subscribe', name: '预约榜', kinds: ['all'], metric: '期待值', desc: '待上线剧按预约/期待值排序' },
-  { board: 'new', name: '新剧榜', kinds: ['all', 'comic', 'real', 'ai'], metric: '热度', desc: '上架 3 天内的剧按热度排序' },
-  { board: 'hot-search', name: '热搜榜', kinds: ['all', 'comic', 'real', 'ai'], metric: '热搜', desc: '按搜索热度排序' },
-  { board: 'must-watch', name: '必看榜', kinds: ['all', 'real', 'ai'], metric: '最高热度', desc: '2025 年后的剧按历史最高热度排序' },
-  { board: 'followed', name: '收藏榜', kinds: ['all', 'real', 'ai'], metric: '收藏', desc: '按累计收藏人数排序' }
+  { board: 'hot', name: '热播榜', metric: '热度', desc: '按红果内观看、互动等综合热度排序' },
+  { board: 'prestige', name: '臻果榜', metric: '评分', desc: '已开分真人剧按评分排序' },
+  { board: 'subscribe', name: '预约榜', metric: '期待值', desc: '待上线剧按预约/期待值排序' },
+  { board: 'new', name: '新剧榜', metric: '热度', desc: '上架 3 天内的剧按热度排序' },
+  { board: 'hot-search', name: '热搜榜', metric: '热搜', desc: '按搜索热度排序' },
+  { board: 'must-watch', name: '必看榜', metric: '最高热度', desc: '2025 年后的剧按历史最高热度排序' },
+  { board: 'followed', name: '收藏榜', metric: '收藏', desc: '按累计收藏人数排序' }
 ];
-const KIND_NAMES = { all: '全部', comic: '漫剧', real: '真人剧', ai: 'AI剧' };
 const CATEGORY_SLUGS = { comic: 'comic-drama', real: 'real-drama', ai: 'ai-drama' };
 const PRIO = { user: 2, job: 1, background: 0 };
 
-const boardSlug = (board, kind) => (kind === 'all' ? `${board}-drama` : `${board}-${kind}-drama`);
+const boardSlug = board => `${board}-drama`;
 const yieldLoop = () => new Promise(resolve => setImmediate(resolve));
 
 class Crawler {
@@ -252,7 +251,7 @@ class Crawler {
     const now = Date.now();
     const today = bjDay(now);
     const unavailable = store.getMeta('rank:unavailable', {});
-    const boards = new Map(); // slug → { b, kind, updatedText, totalPages, pages: Map(page → items), saved }
+    const boards = new Map(); // slug → { b, updatedText, totalPages, pages: Map(page → items), saved }
     let saved = 0;
     let entries = 0;
 
@@ -264,23 +263,23 @@ class Crawler {
       const items = [...entry.pages.values()].flat();
       if (!items.length) return;
       entry.saved = true;
-      const { b, kind } = entry;
+      const { b } = entry;
       const seen = new Set();
       const unique = items.filter(x => !seen.has(x.rank) && seen.add(x.rank)).sort((a, b2) => a.rank - b2.rank);
       const day = parseBoardDay(entry.updatedText, now) || today;
       // 有页面最终没抓到时，不用残缺数据覆盖同一榜日已有的更完整快照（下次定时抓取会再补）
-      const existing = store.prep('SELECT count FROM rank_days WHERE board = @board AND kind = @kind AND day = @day').get({ board: b.board, kind, day });
+      const existing = store.prep("SELECT count FROM rank_days WHERE board = @board AND kind = 'all' AND day = @day").get({ board: b.board, day });
       const keepExisting = missing > 0 && existing && existing.count > unique.length;
       if (keepExisting) this.log(`榜单 ${slug} 本次不完整（${unique.length} 条），保留已有的 ${existing.count} 条快照`);
       store.tx(() => {
-        if (!keepExisting) store.saveRank(b.board, kind, day, entry.updatedText, unique, now);
+        if (!keepExisting) store.saveRank(b.board, day, entry.updatedText, unique, now);
         const check = store.prep('SELECT detail_at FROM series WHERE id = @id');
         for (const it of unique) {
-          store.upsertFromList({ ...it, name: it.title, type: it.type || (kind === 'all' ? null : kind), tags: it.genres }, { typeSrc: 3, now });
+          store.upsertFromList({ ...it, name: it.title, type: it.type, tags: it.genres }, { typeSrc: 3, now });
           store.addStats(today, it.id, it);
           const row = check.get({ id: it.id });
-          // 热播榜（全部）最先核实，其它榜单其次
-          if (!row?.detail_at || now - row.detail_at > 20 * 3600e3) store.enqueue(it.id, b.board === 'hot' && kind === 'all' ? 92 : 90, 'rank', now);
+          // 热播榜最先核实，其它榜单其次
+          if (!row?.detail_at || now - row.detail_at > 20 * 3600e3) store.enqueue(it.id, b.board === 'hot' ? 92 : 90, 'rank', now);
         }
         store.recomputeGroupsForIds(unique.map(x => x.id), now);
       });
@@ -311,12 +310,10 @@ class Crawler {
     });
     const tasks = [];
     for (const b of BOARDS) {
-      for (const kind of b.kinds) {
-        const slug = boardSlug(b.board, kind);
-        if ((unavailable[slug] || 0) > now) continue;
-        boards.set(slug, { b, kind, updatedText: '', totalPages: 0, pages: new Map(), saved: false });
-        tasks.push(pageTask(slug, 1));
-      }
+      const slug = boardSlug(b.board);
+      if ((unavailable[slug] || 0) > now) continue;
+      boards.set(slug, { b, updatedText: '', totalPages: 0, pages: new Map(), saved: false });
+      tasks.push(pageTask(slug, 1));
     }
     await this.runQueue(tasks, { label: '榜单', onProgress });
     for (const [slug, entry] of boards) finalize(slug, entry, true);
@@ -594,4 +591,4 @@ class DetailWorker {
   }
 }
 
-module.exports = { Crawler, DetailWorker, BOARDS, KIND_NAMES, CATEGORY_SLUGS, boardSlug, PRIO };
+module.exports = { Crawler, DetailWorker, BOARDS, CATEGORY_SLUGS, boardSlug, PRIO };

@@ -257,7 +257,7 @@ test('短剧大全：显示全部标签、多题材同时命中、自定义总�
   const compact = a.meta({ filters: false });
   assert.equal(compact.genres, undefined);
   assert.equal(compact.subGenres, undefined);
-  assert.ok(compact.boards.every(board => board.kinds.every(kind => kind.days === undefined)));
+  assert.ok(compact.boards.every(board => board.kinds === undefined));
 
   assert.equal(a.scan({ episodes: '>500' }).items.map(i => i.title).join(), '爱情直爽女主');
   assert.equal(a.scan({ episodes: '>=500' }).total, 2);
@@ -273,10 +273,10 @@ test('排行榜：名次升降、新进、回榜、跌出、日增与全系列�
   const d1 = dayAdd(today, -1);
   const item = (id, rank, heat, favorites) => ({ id, rank, heat, favorites, metric: heat, metricText: `${heat}热度`, statusTags: [] });
   const [s9, s8, s7, s6] = [SEASONS[8][0], SEASONS[7][0], SEASONS[6][0], SEASONS[5][0]];
-  store.saveRank('hot', 'all', d0, '', [item(s6, 1, 500, 10), item(s7, 2, 400, 10)], NOW);
-  store.saveRank('hot', 'all', d1, '', [item(s8, 1, 900, 100), item(s9, 2, 800, 200), item(s6, 3, 300, 30)], NOW);
-  store.saveRank('hot', 'all', today, '', [item(s9, 1, 1000, 260), item(s8, 2, 850, 120), item(s7, 3, 350, 20)], NOW);
-  const r = api(store).rank({ board: 'hot', kind: 'all' });
+  store.saveRank('hot', d0, '', [item(s6, 1, 500, 10), item(s7, 2, 400, 10)], NOW);
+  store.saveRank('hot', d1, '', [item(s8, 1, 900, 100), item(s9, 2, 800, 200), item(s6, 3, 300, 30)], NOW);
+  store.saveRank('hot', today, '', [item(s9, 1, 1000, 260), item(s8, 2, 850, 120), item(s7, 3, 350, 20)], NOW);
+  const r = api(store).rank({ board: 'hot' });
   assert.equal(r.day, today);
   assert.equal(r.prevDay, d1);
   const [a, b, c] = r.items;
@@ -301,13 +301,42 @@ test('排行榜：名次升降、新进、回榜、跌出、日增与全系列�
   assert.match(r.summary, /1 部上升、1 部下降/);
 });
 
+test('排行榜只读取全部榜，类型计数来自 series.type，忽略旧版分类型数据', async () => {
+  const store = new Store(':memory:');
+  const day = bjDay(NOW);
+  const items = [['780000000000000011', 'comic'], ['780000000000000012', 'real'], ['780000000000000013', 'ai']].map(([id, type], index) => {
+    store.upsertFromList({ id, name: `测试${type}`, type }, { now: NOW });
+    return { id, rank: index + 1, heat: 100 - index, favorites: 10, metric: 100 - index, metricText: '', statusTags: [] };
+  });
+  store.saveRank('hot', day, '', items, NOW);
+  // 旧数据库可能保留了分类型榜单的快照，接口不再读取它们
+  store.prep("INSERT INTO rank_days (board, kind, day, updated_text, count) VALUES ('hot', 'comic', @day, '', 3)").run({ day });
+  store.prep("INSERT INTO rank_entries (board, kind, day, rank, id) VALUES ('hot', 'comic', @day, 1, @id)").run({ day, id: items[2].id });
+
+  const r = api(store).rank({ board: 'hot' });
+  assert.equal(r.day, day);
+  assert.deepEqual(r.items.map(it => it.id), items.map(it => it.id));
+  assert.deepEqual(
+    { comic: r.counts.comic, real: r.counts.real, ai: r.counts.ai, unknownType: r.counts.unknownType },
+    { comic: 1, real: 1, ai: 1, unknownType: 0 }
+  );
+  assert.equal(r.kind, undefined);
+  assert.equal(r.kindName, undefined);
+  assert.doesNotMatch(r.summary, /漫剧/);
+
+  const s = await api(store).series(items[0].id);
+  assert.deepEqual(s.ranks.map(x => ({ board: x.board, rank: x.rank })), [{ board: 'hot', rank: 1 }]);
+  assert.equal(s.ranks[0].kind, undefined);
+  assert.equal(s.ranks[0].kindName, undefined);
+});
+
 test('排行榜单季条目不返回空的分组对象', () => {
   const store = new Store(':memory:');
   const id = '780000000000000099';
   store.upsertFromDetail({ id, name: '单季剧', episodes: 80, firstVisible: Math.floor(NOW / 1000), tags: [], cast: [], related: [], heat: 100, favorites: 10 }, NOW);
   store.recomputeGroup(`s:${id}`, NOW);
-  store.saveRank('hot', 'all', bjDay(NOW), '', [{ id, rank: 1, heat: 100, favorites: 10, metric: 100, metricText: '100热度', statusTags: [] }], NOW);
-  const item = api(store).rank({ board: 'hot', kind: 'all' }).items[0];
+  store.saveRank('hot', bjDay(NOW), '', [{ id, rank: 1, heat: 100, favorites: 10, metric: 100, metricText: '100热度', statusTags: [] }], NOW);
+  const item = api(store).rank({ board: 'hot' }).items[0];
   assert.equal(item.group, null);
   assert.equal(item.name, '单季剧');
 });

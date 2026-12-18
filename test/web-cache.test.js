@@ -102,8 +102,7 @@ test('JSON 接口按需返回筛选数据并支持压缩、ETag 304 与错误不
       const base = {
         today: '2026-12-17',
         boards: Array.from({ length: 7 }, (_, index) => ({
-          board: `board-${index}`, name: `榜单${index}`, metric: 'heat', desc: '榜单说明文字',
-          kinds: [{ kind: 'all', name: '全部' }, { kind: 'comic', name: '漫剧' }]
+          board: `board-${index}`, name: `榜单${index}`, metric: 'heat', desc: '榜单说明文字'
         })),
         counts: { seriesOnline: 700800, groups: 671500 },
         typeNames: {}
@@ -138,7 +137,7 @@ test('JSON 接口按需返回筛选数据并支持压缩、ETag 304 与错误不
     assert.deepEqual(metaCalls.at(-1), { filters: true });
     assert.equal(fullBody.subGenres[0].label, '爱情');
 
-    const rank = await request(port, '/api/rank?board=hot&kind=all', { headers: { 'accept-encoding': 'gzip' } });
+    const rank = await request(port, '/api/rank?board=hot', { headers: { 'accept-encoding': 'gzip' } });
     assert.equal(rank.status, 200);
     assert.equal(rank.headers['content-encoding'], 'gzip');
     assert.equal(rank.headers['cache-control'], 'public, max-age=30');
@@ -146,7 +145,7 @@ test('JSON 接口按需返回筛选数据并支持压缩、ETag 304 与错误不
     assert.equal(JSON.parse(zlib.gunzipSync(rank.body)).items.length, 20);
     assert.ok(rank.headers.etag);
 
-    const rankAgain = await request(port, '/api/rank?board=hot&kind=all', {
+    const rankAgain = await request(port, '/api/rank?board=hot', {
       headers: { 'accept-encoding': 'br', 'if-none-match': rank.headers.etag }
     });
     assert.equal(rankAgain.status, 304);

@@ -250,8 +250,8 @@ test('榜单：抓齐的榜单立即入库，不等别的榜单的失败页重�
   let failed = false;
   const http = {
     async get(path) {
-      if (!path.startsWith('/rank/hot-drama') && !path.startsWith('/rank/hot-comic-drama')) return { status: 404, text: '' };
-      if (path === '/rank/hot-comic-drama?page=3' && !failed) {
+      if (!path.startsWith('/rank/hot-drama') && !path.startsWith('/rank/new-drama')) return { status: 404, text: '' };
+      if (path === '/rank/new-drama?page=3' && !failed) {
         failed = true;
         throw new HttpError('官网返回 HTTP 503', 503, 'server');
       }
@@ -260,13 +260,13 @@ test('榜单：抓齐的榜单立即入库，不等别的榜单的失败页重�
   };
   const store = new Store(':memory:');
   const crawler = new Crawler({ store, http, config: { jobConcurrency: 2, jobRetryDelays: [300] } });
-  const day = kind => store.prep("SELECT count FROM rank_days WHERE board = 'hot' AND kind = @kind").get({ kind });
+  const day = board => store.prep("SELECT count FROM rank_days WHERE board = @board AND kind = 'all'").get({ board });
   const running = crawler.crawlRanks();
   await new Promise(r => setTimeout(r, 120));
-  assert.ok(day('all'), '热播榜·全部 已入库');
-  assert.equal(day('comic'), undefined, '热播榜·漫剧 还在等第 3 页重试');
+  assert.ok(day('hot'), '热播榜 已入库');
+  assert.equal(day('new'), undefined, '新剧榜 还在等第 3 页重试');
   assert.ok(store.prep('SELECT COUNT(*) AS n FROM detail_queue').get().n > 0, '上榜剧已排进详情队列');
   const result = await running;
-  assert.ok(day('comic'), '重试成功后入库');
+  assert.ok(day('new'), '重试成功后入库');
   assert.equal(result.boards, 2);
 });

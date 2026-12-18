@@ -104,7 +104,7 @@
       <dl class="kv" style="margin-top:12px">
         ${s.novel ? `<dt>原著</dt><dd>《${esc(s.novel)}》</dd>` : ''}
         ${s.nextSeason ? `<dt>下一季</dt><dd>${esc(s.nextSeason)}</dd>` : ''}
-        ${data.ranks.length ? `<dt>当前在榜</dt><dd>${data.ranks.map(r => `<a href="/?board=${r.board}&kind=${r.kind}">${esc(r.boardName)}${r.kind === 'all' ? '' : '·' + esc(r.kindName)} 第 ${r.rank} 名</a>`).join('　')}</dd>` : ''}
+        ${data.ranks.length ? `<dt>当前在榜</dt><dd>${data.ranks.map(r => `<a href="/?board=${r.board}">${esc(r.boardName)} 第 ${r.rank} 名</a>`).join('　')}</dd>` : ''}
         ${s.tags.length ? `<dt>标签</dt><dd><div class="tags" style="margin:0">${s.tags.map(t => `<a class="tag" href="/scan?tag=${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div></dd>` : ''}
         ${s.actors ? `<dt>演员</dt><dd>${esc(s.actors)}</dd>` : ''}
         ${s.intro ? `<dt>简介</dt><dd>${esc(s.intro)}</dd>` : ''}
