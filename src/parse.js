@@ -52,6 +52,24 @@ function readRouterData(html) {
   return JSON.parse(json);
 }
 
+const CHALLENGE_MARKERS = ['byted_acrawler', 'TTGCaptcha'];
+
+/** 反爬验证页：只有验证脚本、没有页面数据 */
+function isChallengePage(html) {
+  const text = String(html || '');
+  if (!CHALLENGE_MARKERS.some(marker => text.includes(marker))) return false;
+  let data;
+  try {
+    data = readRouterData(text)?.loaderData;
+  } catch (error) {
+    if (error instanceof SyntaxError) return true;
+    throw error;
+  }
+  if (!data) return true;
+  if ('detail_page' in Object(data)) return !data.detail_page?.seriesDetail?.series_id;
+  return !Object.values(data).some(page => page && typeof page === 'object' && Object.keys(page).length);
+}
+
 /** 页面里形如 <script data-fn-name="r" data-fn-args='[...]'> 的流式数据 */
 function fnScripts(html) {
   const out = [];
@@ -335,7 +353,7 @@ function parseSearchResult(json) {
 }
 
 module.exports = {
-  decodeHtml, readRouterData, fnScripts, parseCount, parseRating, coverKey,
+  decodeHtml, readRouterData, isChallengePage, fnScripts, parseCount, parseRating, coverKey,
   parseDetail, parseRank, parseCategory, parseSitemapIndex, parseSitemap, parseSearchResult,
   TYPE_LABELS, CATEGORY_TYPES
 };

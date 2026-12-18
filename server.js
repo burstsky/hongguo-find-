@@ -103,7 +103,7 @@ async function main() {
     if (job === 'speedtest' && signature) {
       log('正在通过 FlareSolverr 获取反爬签名…');
       await waitForSignature(signature, { log });
-      log('反爬签名已就绪');
+      log('反爬会话已就绪');
     }
     const onProgress = text => process.stdout.write(`\r${text}                    `);
     let result;
@@ -166,10 +166,10 @@ async function main() {
     return;
   }
   if (signature) {
-    log('正在等待 FlareSolverr 反爬签名就绪…');
+    log('正在检查 FlareSolverr 反爬签名…');
     const ready = await waitForSignature(signature, { log, isStopping: () => stopping });
     if (!ready || stopping) return;
-    log('反爬签名已就绪');
+    log('反爬会话已就绪');
   }
   scheduler.start();
   log('后台抓取已开启（数据状态页可查看进度）');

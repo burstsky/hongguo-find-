@@ -13,33 +13,17 @@
  *  - 验证页计入真实失败，不立即重试。详情页频繁要求验证时单独暂停，恢复期逐个检查结果。
  */
 const { sleep } = require('./util');
-const { readRouterData } = require('./parse');
+const { isChallengePage } = require('./parse');
 
 /** 限流信号：服务器明确拒绝或丢弃连接 */
 const THROTTLE_STATUS = new Set([429, 403, 444]);
 
-const CHALLENGE_MARKERS = ['byted_acrawler', 'TTGCaptcha'];
 const SIGNATURE_COOKIE_NAMES = new Set(['ttwid', '__ac_nonce', '__ac_signature']);
 const PAUSE_MS = 5 * 60000;
 const MAX_DETAIL_PAUSE_MS = 60 * 60000;
 const DETAIL_WINDOW = 10;
 const RECOVERY_SUCCESSES = 5;
 const SITE_MIN_SAMPLES = 40;
-
-/** 反爬验证页：只有验证脚本、没有页面数据 */
-function isChallengePage(text) {
-  if (!CHALLENGE_MARKERS.some(marker => text.includes(marker))) return false;
-  let data;
-  try {
-    data = readRouterData(text)?.loaderData;
-  } catch (error) {
-    if (error instanceof SyntaxError) return true;
-    throw error;
-  }
-  if (!data) return true;
-  if ('detail_page' in Object(data)) return !data.detail_page?.seriesDetail?.series_id;
-  return !Object.values(data).some(page => page && typeof page === 'object' && Object.keys(page).length);
-}
 
 class HttpError extends Error {
   constructor(message, status, kind = 'error') {

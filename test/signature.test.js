@@ -3,10 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { SignatureClient, waitForSignature } = require('../src/signature');
 
-function solverResponse(cookies) {
+function solverResponse(cookies, solution = {}) {
   return new Response(JSON.stringify({
     status: 'ok',
-    solution: { cookies }
+    solution: { cookies, ...solution }
   }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
@@ -57,10 +57,94 @@ test('SignatureClient 缺少任一必要 Cookie 时重建会话重试，仍不�
   assert.equal(await client.refresh(), false);
   assert.match(client.status().lastError, /完整/);
   assert.equal(client.cookieHeader(), '');
-  assert.deepEqual(calls, ['request.get', 'sessions.destroy', 'request.get']);
+  assert.deepEqual(calls, ['request.get', 'sessions.destroy', 'request.get', 'sessions.destroy']);
   assert.equal(client.status().stats.attempts, 2);
   assert.equal(client.status().stats.failures, 1);
-  assert.equal(client.status().stats.sessionResets, 1);
+  assert.equal(client.status().stats.sessionResets, 2);
+});
+
+test('SignatureClient 未触发验证页时接受 ttwid 会话，不反复销毁会话', async () => {
+  const calls = [];
+  const request = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push(body.cmd);
+    if (body.cmd === 'sessions.destroy') return new Response('{"status":"ok"}', { status: 200 });
+    return solverResponse([
+      { name: 'ttwid', value: 't' },
+      { name: 'gfkadpd', value: 'g' }
+    ], {
+      status: 200,
+      response: '<html><title>正常详情页</title><body>detail</body></html>'
+    });
+  };
+  const client = new SignatureClient({
+    url: 'http://solver',
+    targetUrl: 'https://example.test/detail',
+    request,
+    successCooldownMs: 0
+  });
+
+  assert.equal(await client.refresh(), true);
+  assert.equal(client.cookieHeader(), 'ttwid=t; gfkadpd=g');
+  assert.deepEqual(client.status().stats, { attempts: 1, successes: 1, failures: 0, sessionResets: 0 });
+  assert.equal(await client.refresh(), true);
+  assert.equal(calls.filter(cmd => cmd === 'request.get').length, 2);
+  assert.equal(calls.filter(cmd => cmd === 'sessions.destroy').length, 0);
+  assert.equal(client.status().generation, 2);
+});
+
+test('SignatureClient 返回的仍是验证页时判定失败并重建会话', async () => {
+  const calls = [];
+  const request = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push(body.cmd);
+    if (body.cmd === 'sessions.destroy') return new Response('{"status":"ok"}', { status: 200 });
+    return solverResponse([
+      { name: 'ttwid', value: 't' }
+    ], {
+      status: 200,
+      response: '<title>验证码中间页</title><script>window.TTGCaptcha.init(options)</script>'
+    });
+  };
+  const client = new SignatureClient({
+    url: 'http://solver',
+    targetUrl: 'https://example.test/detail',
+    request
+  });
+
+  assert.equal(await client.refresh(), false);
+  assert.match(client.status().lastError, /完整/);
+  assert.deepEqual(calls, ['request.get', 'sessions.destroy', 'request.get', 'sessions.destroy']);
+  assert.equal(client.status().stats.sessionResets, 2);
+});
+
+test('SignatureClient 求解器 HTTP 500 时销毁会话并重建重试', async () => {
+  const calls = [];
+  let gets = 0;
+  const request = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push(body.cmd);
+    if (body.cmd === 'sessions.destroy') return new Response('{"status":"ok"}', { status: 200 });
+    gets++;
+    if (gets === 1) return new Response('Internal Server Error', { status: 500 });
+    return solverResponse([
+      { name: 'ttwid', value: 't' },
+      { name: 'gfkadpd', value: 'g' }
+    ], {
+      status: 200,
+      response: '<html><title>正常详情页</title><body>detail</body></html>'
+    });
+  };
+  const client = new SignatureClient({
+    url: 'http://solver',
+    targetUrl: 'https://example.test/detail',
+    request,
+    successCooldownMs: 0
+  });
+
+  assert.equal(await client.refresh(), true);
+  assert.deepEqual(calls, ['request.get', 'sessions.destroy', 'request.get']);
+  assert.deepEqual(client.status().stats, { attempts: 2, successes: 1, failures: 0, sessionResets: 1 });
 });
 
 test('SignatureClient 求解器返回未变化的签名时重建会话并重试', async () => {

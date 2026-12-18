@@ -6,6 +6,8 @@
  * 这类挑战的响应是 HTTP 200 空白页，浏览器执行脚本后写入 __ac_signature 并刷新。
  * 这里只负责在启动和遭遇挑战时刷新一次；正常抓取不走浏览器。
  */
+const { isChallengePage } = require('./parse');
+
 class SignatureError extends Error {}
 
 const DEFAULT_SUCCESS_COOLDOWN_MS = 60 * 1000;
@@ -42,6 +44,10 @@ class SignatureClient {
 
   get configured() {
     return Boolean(this.url && this.targetUrl);
+  }
+
+  hasCompleteSignature(cookies) {
+    return cookies.has('ttwid') && cookies.has('__ac_nonce') && cookies.has('__ac_signature');
   }
 
   cookieHeader() {
@@ -88,7 +94,8 @@ class SignatureClient {
       this.lastError = null;
       this.generation++;
       this.stats.successes++;
-      this.log(`反爬签名已刷新（${next.size} 个 Cookie，${Date.now() - started} ms）`);
+      const type = this.hasCompleteSignature(next) ? '反爬签名已刷新' : '官网未触发验证页，使用求解器会话继续抓取';
+      this.log(`${type}（${next.size} 个 Cookie，${Date.now() - started} ms）`);
       return true;
     } catch (error) {
       this.lastError = error.message;
@@ -101,31 +108,47 @@ class SignatureClient {
   }
 
   async solveWithSessionReset() {
-    try {
-      return await this.solve();
-    } catch (error) {
-      if (!error.freshSession) throw error;
-      await this.destroySession();
-      return this.solve();
+    let lastError;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await this.solve();
+      } catch (error) {
+        lastError = error;
+        if (!error.freshSession) throw error;
+        await this.destroySession();
+      }
     }
+    throw lastError;
   }
 
   async solve() {
     this.stats.attempts++;
-    const response = await this.request(`${this.url}/v1`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        cmd: 'request.get',
-        url: this.targetUrl,
-        maxTimeout: this.timeoutMs,
-        session: this.session,
-        session_ttl_minutes: 60
-      }),
-      signal: AbortSignal.timeout(this.timeoutMs + 5000)
-    });
-    const text = await response.text();
-    if (!response.ok) throw new SignatureError(`FlareSolverr HTTP ${response.status}`);
+    let response;
+    let text;
+    try {
+      response = await this.request(`${this.url}/v1`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cmd: 'request.get',
+          url: this.targetUrl,
+          maxTimeout: this.timeoutMs,
+          session: this.session,
+          session_ttl_minutes: 60
+        }),
+        signal: AbortSignal.timeout(this.timeoutMs + 5000)
+      });
+      text = await response.text();
+    } catch (error) {
+      const failure = new SignatureError(`FlareSolverr 请求失败：${error.message}`);
+      if (error.name === 'TimeoutError' || error.name === 'AbortError') failure.freshSession = true;
+      throw failure;
+    }
+    if (!response.ok) {
+      const error = new SignatureError(`FlareSolverr HTTP ${response.status}`);
+      if (response.status === 500) error.freshSession = true;
+      throw error;
+    }
 
     let data;
     try {
@@ -135,14 +158,22 @@ class SignatureClient {
     }
     if (data.status !== 'ok') throw new SignatureError(data.message || 'FlareSolverr 求解失败');
 
-    const cookies = Array.isArray(data.solution?.cookies) ? data.solution.cookies : [];
+    const solution = data.solution && typeof data.solution === 'object' ? data.solution : {};
+    const cookies = Array.isArray(solution.cookies) ? solution.cookies : [];
     const next = new Map();
     for (const cookie of cookies) {
       if (cookie && typeof cookie.name === 'string' && typeof cookie.value === 'string' && cookie.name) {
         next.set(cookie.name, cookie.value);
       }
     }
-    if (!next.has('ttwid') || !next.has('__ac_nonce') || !next.has('__ac_signature')) {
+    const signed = this.hasCompleteSignature(next);
+    const responseText = typeof solution.response === 'string' ? solution.response : '';
+    const noChallenge = !signed &&
+      solution.status === 200 &&
+      next.has('ttwid') &&
+      responseText.length > 0 &&
+      !isChallengePage(responseText);
+    if (!signed && !noChallenge) {
       const error = new SignatureError('FlareSolverr 没有返回完整的反爬 Cookie');
       error.freshSession = true;
       throw error;
@@ -151,8 +182,10 @@ class SignatureClient {
   }
 
   sameCredentials(next) {
-    if (!this.cookies.size) return false;
-    return this.cookies.get('__ac_nonce') === next.get('__ac_nonce') &&
+    const currentNonce = this.cookies.get('__ac_nonce');
+    const nextNonce = next.get('__ac_nonce');
+    if (!currentNonce || !nextNonce) return false;
+    return currentNonce === nextNonce &&
       this.cookies.get('__ac_signature') === next.get('__ac_signature');
   }
 
