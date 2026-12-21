@@ -164,6 +164,9 @@ table.seasons-table { width: 100%; border-collapse: collapse; background: var(--
 .seasons-table tr.current td { background: #fff8f8; }
 .seasons-table tfoot td { font-weight: 700; background: #fafbfc; }
 .seasons-table .r { text-align: right; }
+/* 上线日期列收窄，给评分/状态列留出间距 */
+.seasons-table th:nth-child(4), .seasons-table td:nth-child(4) { width: 92px; padding-left: 8px; padding-right: 8px; }
+.seasons-table th:nth-child(8), .seasons-table td:nth-child(8) { padding-left: 24px; }
 .section-title { font-size: 16px; margin: 22px 0 8px; }
 .kv { display: grid; grid-template-columns: 90px 1fr; gap: 6px 12px; font-size: 13px; }
 .kv dt { color: var(--muted); }
