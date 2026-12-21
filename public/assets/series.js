@@ -152,11 +152,11 @@
         <dt>数据更新</dt><dd>${s.detailAt ? new Date(s.detailAt).toLocaleString('zh-CN') : '—'}</dd>
       </dl>
 
-      <h2 class="section-title">本季走势</h2>
-      <div class="chart">${chart(data.history)}</div>
       ${reviewCards ? `
       <h2 class="section-title">热评${s.reviewsTotal ? ` · ${int(s.reviewsTotal)}` : ''}</h2>
-      <div class="reviews">${reviewCards}</div>${reviewModal}` : ''}`;
+      <div class="reviews">${reviewCards}</div>${reviewModal}` : ''}
+      <h2 class="section-title">本季走势</h2>
+      <div class="chart">${chart(data.history)}</div>`;
 
     syncReviewOverflow();
     document.getElementById('refresh').addEventListener('click', () => load(true));
