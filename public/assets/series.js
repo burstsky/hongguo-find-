@@ -6,6 +6,8 @@
   const main = document.getElementById('main');
   const id = params().id;
   let pollTimer = null;
+  let currentReviews = [];
+  let lastReviewFocus = null;
 
   function chart(history) {
     const rows = history.filter(h => h.heat != null || h.favorites != null);
@@ -69,10 +71,12 @@
       </tr>`).join('');
 
     const reviews = Array.isArray(s.reviews) ? s.reviews : [];
-    const reviewCards = reviews.map(r => `
-      <article class="review">
+    currentReviews = reviews;
+    const reviewCards = reviews.map((r, i) => `
+      <article class="review" data-review="${i}" role="button" tabindex="0" aria-haspopup="dialog">
         <div class="review-date">${date(r.time)}</div>
         <div class="review-text">${esc(r.content)}</div>
+        <div class="review-more" aria-hidden="true">全文 ›</div>
         <div class="review-foot">
           <span class="review-avatar" aria-hidden="true">${esc((r.user || '匿').slice(0, 1))}</span>
           <span class="review-user" title="${esc(r.user)}">${esc(r.user || '匿名用户')}</span>
@@ -80,6 +84,22 @@
           <span class="review-likes" title="点赞">♡ ${int(r.likes)}</span>
         </div>
       </article>`).join('');
+    const reviewModal = reviews.length ? `
+      <div class="review-modal" id="review-modal" hidden>
+        <div class="review-dialog" role="dialog" aria-modal="true" aria-labelledby="review-modal-user" tabindex="-1">
+          <button type="button" class="review-close" aria-label="关闭">×</button>
+          <div class="review-modal-head">
+            <span class="review-avatar" id="review-modal-avatar" aria-hidden="true"></span>
+            <div class="review-modal-who">
+              <span class="review-modal-user" id="review-modal-user"></span>
+              <span class="review-stars" id="review-modal-stars"></span>
+            </div>
+            <span class="review-likes" id="review-modal-likes"></span>
+          </div>
+          <div class="review-modal-date" id="review-modal-date"></div>
+          <div class="review-full-text" id="review-modal-text"></div>
+        </div>
+      </div>` : '';
 
     main.innerHTML = `
       <section class="hero">
@@ -136,12 +156,79 @@
       <div class="chart">${chart(data.history)}</div>
       ${reviewCards ? `
       <h2 class="section-title">热评${s.reviewsTotal ? ` · ${int(s.reviewsTotal)}` : ''}</h2>
-      <div class="reviews">${reviewCards}</div>` : ''}`;
+      <div class="reviews">${reviewCards}</div>${reviewModal}` : ''}`;
 
+    syncReviewOverflow();
     document.getElementById('refresh').addEventListener('click', () => load(true));
     clearTimeout(pollTimer);
     if (data.completing) pollTimer = setTimeout(() => load(false, true), 20000);
   }
+
+  function syncReviewOverflow() {
+    main.querySelectorAll('.review').forEach(card => {
+      const text = card.querySelector('.review-text');
+      card.classList.toggle('is-truncated', !!text && text.scrollHeight > text.clientHeight + 1);
+    });
+  }
+
+  function openReview(index) {
+    const r = currentReviews[index];
+    const modal = document.getElementById('review-modal');
+    if (!r || !modal) return;
+    document.getElementById('review-modal-avatar').textContent = (r.user || '匿').slice(0, 1);
+    document.getElementById('review-modal-user').textContent = r.user || '匿名用户';
+    const starsEl = document.getElementById('review-modal-stars');
+    starsEl.innerHTML = r.rating ? stars(r.rating) : '';
+    starsEl.title = r.rating ? `${Number(r.rating)} 分` : '';
+    document.getElementById('review-modal-likes').textContent = `♡ ${int(r.likes)}`;
+    document.getElementById('review-modal-date').textContent = date(r.time);
+    document.getElementById('review-modal-text').textContent = r.content || '';
+    lastReviewFocus = document.activeElement;
+    modal.hidden = false;
+    document.body.classList.add('modal-open');
+    modal.querySelector('.review-dialog').focus();
+  }
+
+  function closeReview() {
+    const modal = document.getElementById('review-modal');
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    document.body.classList.remove('modal-open');
+    if (lastReviewFocus && lastReviewFocus.isConnected) lastReviewFocus.focus();
+    lastReviewFocus = null;
+  }
+
+  main.addEventListener('click', event => {
+    if (event.target.closest('.review-close')) return closeReview();
+    const modal = document.getElementById('review-modal');
+    if (event.target === modal) return closeReview();
+    const card = event.target.closest('.review[data-review]');
+    if (card) openReview(Number(card.dataset.review));
+  });
+
+  main.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const card = event.target.closest('.review[data-review]');
+    if (!card) return;
+    event.preventDefault();
+    openReview(Number(card.dataset.review));
+  });
+
+  document.addEventListener('keydown', event => {
+    const modal = document.getElementById('review-modal');
+    if (!modal || modal.hidden) return;
+    if (event.key === 'Escape') return closeReview();
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      modal.querySelector('.review-close').focus();
+    }
+  });
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(syncReviewOverflow, 100);
+  });
 
   async function load(refresh = false, silent = false) {
     if (!id) {
@@ -149,6 +236,7 @@
       return;
     }
     if (!silent) main.innerHTML = '<div class="loading">加载中…</div>';
+    document.body.classList.remove('modal-open');
     try {
       render(await api(`/api/series/${encodeURIComponent(id)}${refresh ? '?refresh=1' : ''}`, { timeoutMs: 30000, retries: 1 }));
     } catch (error) {
