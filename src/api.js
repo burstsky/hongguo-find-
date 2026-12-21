@@ -393,6 +393,7 @@ class Api {
       heat: m.heat ?? null,
       favorites: m.favorites ?? null,
       rating: m.rating ?? null,
+      ratingCount: m.rating_count ?? null,
       finished: m.finished ?? null,
       verified: m.detail_at === undefined ? undefined : Boolean(m.detail_at),
       officialUrl: this.officialUrl(m.id),

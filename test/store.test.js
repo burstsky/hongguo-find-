@@ -343,12 +343,16 @@ test('排行榜单季条目不返回空的分组对象', () => {
 
 test('系列详情接口返回分季明细', async () => {
   const store = seeded();
+  store.prep('UPDATE series SET rating = 8.4, rating_count = 321 WHERE id = @id').run({ id: '7673855639302442008' });
   const r = await api(store).series('7716102616635149374');
   assert.equal(r.group.title, '满院亲戚全是上古大妖');
   assert.equal(r.group.totalEpisodes, 1652);
   assert.equal(r.group.complete, true);
   assert.equal(r.group.seasons.length, 9);
   assert.equal(r.group.seasons[8].label, '第9季');
+  assert.equal(r.group.seasons[0].rating, 8.4);
+  assert.equal(r.group.seasons[0].ratingCount, 321);
+  assert.equal(r.group.seasons[8].rating, 9);
   assert.equal(r.series.episodes, 160);
 });
 

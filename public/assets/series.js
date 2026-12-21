@@ -59,6 +59,7 @@
         <td class="num">${date(x.firstVisible)}</td>
         <td class="r num">${wan(x.heat)}</td>
         <td class="r num">${wan(x.favorites)}</td>
+        <td class="r num"${x.ratingCount ? ` title="${int(x.ratingCount)} 人评分"` : ''}>${x.rating ? Number(x.rating).toFixed(1) : '—'}</td>
         <td>${x.offline ? '已下架' : x.upcoming ? '预约中' : x.finished === 0 ? '连载中' : x.finished === 1 ? '完结' : '—'}</td>
       </tr>`).join('');
 
@@ -88,9 +89,9 @@
       ${multi ? `
       <h2 class="section-title">分季明细</h2>
       <table class="seasons-table">
-        <thead><tr><th>季</th><th>剧名</th><th class="r">集数</th><th>上线日期</th><th class="r">热度</th><th class="r">收藏</th><th>状态</th></tr></thead>
+        <thead><tr><th>季</th><th>剧名</th><th class="r">集数</th><th>上线日期</th><th class="r">热度</th><th class="r">收藏</th><th class="r">评分</th><th>状态</th></tr></thead>
         <tbody>${seasonRows}</tbody>
-        <tfoot><tr><td colspan="2">合计（已上线 ${released.length} 季）</td><td class="r num">${int(g.totalEpisodes)} 集</td><td colspan="4"></td></tr></tfoot>
+        <tfoot><tr><td colspan="2">合计（已上线 ${released.length} 季）</td><td class="r num">${int(g.totalEpisodes)} 集</td><td colspan="5"></td></tr></tfoot>
       </table>` : ''}
       ${(data.upcoming || []).length ? `<div class="completeness">预约中（未上线，不计入总集数）：${data.upcoming.map(u => esc(u.name)).join('、')}${s.nextSeason ? `，${esc(s.nextSeason)}` : ''}</div>` : ''}
 
