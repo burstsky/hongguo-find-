@@ -82,11 +82,13 @@ function validateState(raw) {
 }
 
 class ProxySettings {
-  constructor(store, { log = console.error, checkTarget = CHECK_TARGET, cookieHeader = () => '' } = {}) {
+  constructor(store, { log = console.error, checkTarget = CHECK_TARGET, cookieHeader = () => '', autoRecheck = false } = {}) {
     this.store = store;
     this.log = log;
     this.checkTarget = checkTarget;
     this.cookieHeader = cookieHeader;
+    this.autoRecheck = autoRecheck;
+    this.activeEpoch = 0;
     const stored = store.getMeta(KEY, { mode: 'direct', active: null, proxies: [] }, { strict: true });
     // 不对损坏的配置自动改用直连，也不将非法地址交给客户端。
     this.current = validateState(stored);
@@ -97,7 +99,23 @@ class ProxySettings {
     this.dispatchers = new Map();
     this.directDispatcher = null;
     this.poolCheck = store.getMeta('pool:lastCheck', null);
+    this.failed = new Set(
+      Array.isArray(this.poolCheck?.results)
+        ? this.poolCheck.results
+          .filter(result => !result.ok && this.current.poolOrder.includes(result.id))
+          .map(result => result.id)
+        : []
+    );
     this.poolCheckPromise = null;
+    if (this.current.mode === 'pool') {
+      const next = this.headOf(this.current.poolOrder);
+      const changed = next.active !== this.current.active ||
+        next.poolOrder.some((id, index) => id !== this.current.poolOrder[index]);
+      if (changed) {
+        this.current = { ...this.current, ...next };
+        this.store.setMeta(KEY, this.current);
+      }
+    }
   }
 
   state() {
@@ -144,18 +162,40 @@ class ProxySettings {
   /** 为一次抓取请求固定使用当时的队首，响应返回后据此判断是否轮转。 */
   beginRequest() {
     const { mode, active, poolOrder } = this.current;
-    return { mode, id: active, dispatcher: this.dispatcherFor(active), poolSize: poolOrder.length };
+    return { mode, id: active, dispatcher: this.dispatcherFor(active), poolSize: poolOrder.length, epoch: this.activeEpoch };
+  }
+
+  /** 优先使用本轮未失败的节点；全部失败时回退到原队首，等待重新测速。 */
+  headOf(order) {
+    const active = order.find(id => !this.failed.has(id)) ?? order[0];
+    return { active, poolOrder: [active, ...order.filter(id => id !== active)] };
+  }
+
+  recheckSoon() {
+    if (!this.autoRecheck || this.poolCheckPromise) return;
+    this.log('代理池本轮节点均已失败，自动重新测速排序');
+    this.runPoolCheck().catch(error => this.log(`代理池自动测速失败：${error.message}`));
   }
 
   /** 只允许仍然位于队首的结果推动队列，避免同一节点的并发失败重复轮转。 */
   reportResult(source, { kind } = {}) {
     if (!source || source.mode !== 'pool' || this.current.mode !== 'pool' ||
-      source.id !== this.current.active || !ROTATE_KINDS.has(kind) || this.current.poolOrder.length < 2) {
+      source.id !== this.current.active || source.epoch !== this.activeEpoch ||
+      !ROTATE_KINDS.has(kind) || !this.current.poolOrder.length) {
       return false;
     }
-    const [head, ...tail] = this.current.poolOrder;
-    const poolOrder = [...tail, head];
-    this.save({ ...this.current, active: poolOrder[0], poolOrder });
+    const remaining = this.current.poolOrder.filter(id => id !== source.id);
+    this.failed.add(source.id);
+    const allFailed = this.current.poolOrder.every(id => this.failed.has(id));
+    if (allFailed && this.autoRecheck) {
+      // 全部节点本轮都已失败：保留刚失败的节点等待复测，避免立即切到更早的失败节点。
+      this.save({ ...this.current, active: source.id, poolOrder: [source.id, ...remaining] });
+      this.recheckSoon();
+      return true;
+    }
+    const next = this.headOf([...remaining, source.id]);
+    this.save({ ...this.current, ...next });
+    if (allFailed) this.recheckSoon();
     return true;
   }
 
@@ -173,6 +213,7 @@ class ProxySettings {
   save(next) {
     this.store.setMeta(KEY, next);
     this.current = next;
+    this.activeEpoch++;
     return next;
   }
 
@@ -191,6 +232,7 @@ class ProxySettings {
       throw new ProxyInputError('不能删除直连或正在使用的代理');
     }
     getUrl(this.current, id);
+    this.failed.delete(id);
     const next = this.save({
       ...this.current,
       proxies: this.current.proxies.filter(item => item.id !== id),
@@ -214,7 +256,7 @@ class ProxySettings {
   }
 
   usePool() {
-    return this.save({ ...this.current, mode: 'pool', active: this.current.poolOrder[0] });
+    return this.save({ ...this.current, mode: 'pool', ...this.headOf(this.current.poolOrder) });
   }
 
   retire(dispatcher) {
@@ -321,12 +363,17 @@ class ProxySettings {
     });
     const addedDuringCheck = present.filter(id => !resultById.has(id));
     const poolOrder = ranked.concat(addedDuringCheck);
-    const active = this.current.mode === 'pool' ? poolOrder[0] : this.current.active;
+    this.failed = new Set(
+      check.results.filter(result => !result.ok && poolOrder.includes(result.id)).map(result => result.id)
+    );
+    const next = this.current.mode === 'pool'
+      ? this.headOf(poolOrder)
+      : { active: this.current.active, poolOrder };
     check.running = false;
     check.finishedAt = Date.now();
-    check.poolOrder = poolOrder;
-    check.active = active;
-    this.save({ ...this.current, active, poolOrder });
+    check.poolOrder = next.poolOrder;
+    check.active = next.active;
+    this.save({ ...this.current, active: next.active, poolOrder: next.poolOrder });
     this.store.setMeta('pool:lastCheck', check);
     this.log(`代理池测速完成：${check.success} 成功，${check.failed} 失败，用时 ${Math.round((check.finishedAt - startedAt) / 1000)} 秒`);
     return check;

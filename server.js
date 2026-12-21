@@ -71,7 +71,8 @@ async function main() {
   const proxies = new ProxySettings(store, {
     log,
     checkTarget: new URL(proxyCheck, config.site).toString(),
-    cookieHeader: () => signature?.cookieHeader() || ''
+    cookieHeader: () => signature?.cookieHeader() || '',
+    autoRecheck: true
   });
   // 从上次稳定运行的速度起步（自适应限速会继续向上限逼近）
   const http = new HttpClient(config, log, {

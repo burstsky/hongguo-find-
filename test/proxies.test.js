@@ -146,6 +146,66 @@ test('定时测速把直连和全部代理一起检测，成功节点按时延�
   assert.equal(restored.publicStatus().check.failed, 1);
 });
 
+test('测速失败节点本轮隔离，健康节点用尽后自动重新测速', async t => {
+  let checkHits = 0;
+  let badHits = 0;
+  const site = await listen(t, (req, res) => {
+    checkHits++;
+    setTimeout(() => res.end('direct'), 80);
+  });
+  const fast = await listen(t, (req, res) => res.end('fast'), site);
+  const medium = await listen(t, (req, res) => setTimeout(() => res.end('medium'), 140), site);
+  const bad = await listen(t, (req, res) => {
+    badHits++;
+    res.writeHead(503).end('bad');
+  }, site);
+  const { proxies, store } = settings(t, { checkTarget: site + '/health', autoRecheck: true });
+  const rows = proxies.add(`${fast}\n${medium}\n${bad}`).proxies;
+  proxies.usePool();
+  await proxies.runPoolCheck({ concurrency: 4 });
+  assert.deepEqual(proxies.state().poolOrder, [rows[0].id, 'direct', rows[1].id, rows[2].id]);
+  assert.equal(proxies.state().active, rows[0].id);
+  assert.equal(badHits, 1);
+
+  proxies.reportResult(proxies.beginRequest(), { kind: 'network' });
+  assert.equal(proxies.state().active, 'direct');
+  const staleSource = proxies.beginRequest();
+  assert.equal(proxies.reportResult(staleSource, { kind: 'network' }), true);
+  assert.equal(proxies.reportResult(staleSource, { kind: 'network' }), false);
+  assert.equal(proxies.state().active, rows[1].id);
+  assert.equal(badHits, 1);
+
+  proxies.reportResult(proxies.beginRequest(), { kind: 'network' });
+  assert.equal(proxies.state().active, rows[1].id);
+  assert.ok(proxies.poolCheckPromise, '健康节点用尽后应自动触发复测');
+  await proxies.poolCheckPromise;
+  assert.ok(checkHits > 1);
+  assert.equal(badHits, 2);
+  assert.deepEqual(proxies.state().poolOrder, [rows[0].id, 'direct', rows[1].id, rows[2].id]);
+  assert.equal(proxies.state().active, rows[0].id);
+
+  const restored = new ProxySettings(store, { checkTarget: site + '/health', autoRecheck: true });
+  t.after(() => restored.close());
+  assert.equal(restored.state().active, rows[0].id);
+  restored.reportResult(restored.beginRequest(), { kind: 'network' });
+  assert.equal(restored.state().active, 'direct');
+  restored.reportResult(restored.beginRequest(), { kind: 'network' });
+  assert.equal(restored.state().active, rows[1].id);
+  restored.reportResult(restored.beginRequest(), { kind: 'network' });
+  assert.ok(restored.poolCheckPromise, '重启后仍应识别上次测速失败的节点');
+  await restored.poolCheckPromise;
+  assert.equal(restored.state().active, rows[0].id);
+
+  store.setMeta('http:proxies', {
+    ...store.getMeta('http:proxies'),
+    active: rows[2].id,
+    poolOrder: [rows[2].id, rows[0].id, 'direct', rows[1].id]
+  });
+  const normalized = new ProxySettings(store, { autoRecheck: false });
+  t.after(() => normalized.close());
+  assert.equal(normalized.state().active, rows[0].id);
+});
+
 test('非法输入整批拒绝，不回显订阅参数或账号', async t => {
   const { proxies } = settings(t);
   for (const line of ['bad:65536', 'bad:0', 'https://proxy', 'https://host:443/sub?token=private',
