@@ -3,41 +3,39 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   Scheduler,
-  normalizeDailyTimes,
-  latestDailySlot,
-  dailyJobDue
+  intervalJobDue
 } = require('../src/scheduler');
 
 const at = clock => Date.parse(`2026-12-14T${clock}:00+08:00`);
-const times = ['08:00', '20:00'];
 
-test('每日时间支持数组、单个字符串和去重排序', () => {
-  assert.deepEqual(normalizeDailyTimes(times), [480, 1200]);
-  assert.deepEqual(normalizeDailyTimes(['20:00', '08:00', '08:00']), [480, 1200]);
-  assert.deepEqual(normalizeDailyTimes('08:00,20:00'), [480, 1200]);
+test('间隔任务在上一轮完成后满间隔才到期', () => {
+  const finishedAt = at('08:00');
+  assert.equal(intervalJobDue(null, 60, at('08:00')), true);
+  assert.equal(intervalJobDue({ finishedAt }, 60, at('08:59')), false);
+  assert.equal(intervalJobDue({ finishedAt }, 60, at('09:00')), true);
+  assert.equal(intervalJobDue({ finishedAt }, 60, at('09:01')), true);
 });
 
-test('08:00 和 20:00 各执行一次，期间不重复执行', () => {
-  const morning = latestDailySlot(times, at('08:30'));
-  assert.equal(morning.key, '2026-12-14@08:00');
-  assert.equal(dailyJobDue(null, times, at('08:30')).key, morning.key);
-  assert.equal(dailyJobDue({ slot: morning.key, finishedAt: at('08:40') }, times, at('19:59')), null);
-
-  const evening = latestDailySlot(times, at('20:01'));
-  assert.equal(evening.key, '2026-12-14@20:00');
-  assert.equal(dailyJobDue({ slot: morning.key, finishedAt: at('08:40') }, times, at('20:01')).key, evening.key);
-  assert.equal(dailyJobDue({ slot: evening.key, finishedAt: at('20:10') }, times, at('23:59')), null);
+test('兼容缺少 finishedAt 的旧任务记录，非法间隔不触发任务', () => {
+  assert.equal(intervalJobDue({ startedAt: at('08:00') }, 60, at('09:00')), true);
+  assert.equal(intervalJobDue({ finishedAt: at('08:00') }, 0, at('12:00')), false);
 });
 
-test('凌晨仍属于前一天 20:00 的调度窗口', () => {
-  const slot = latestDailySlot(times, at('03:30'));
-  assert.equal(slot.key, '2026-12-13@20:00');
-});
-
-test('兼容没有 slot 字段的旧任务记录', () => {
-  const legacyMorning = { startedAt: at('08:05'), finishedAt: at('08:10') };
-  assert.equal(dailyJobDue(legacyMorning, times, at('19:00')), null);
-  assert.equal(dailyJobDue(legacyMorning, times, at('20:00')).key, '2026-12-14@20:00');
+test('榜单、分类列表、站点地图分别按配置的间隔到期', async () => {
+  const calls = [];
+  const scheduler = makeScheduler({
+    async crawlRanks() { calls.push('rank'); },
+    async crawlCategories() { calls.push('category'); },
+    async syncSitemap() { calls.push('sitemap'); },
+    async computeDeltas() { calls.push('deltas'); }
+  });
+  const now = Date.now();
+  scheduler.store.setMeta('job:rank', { finishedAt: now - 61 * 60000 });
+  scheduler.store.setMeta('job:category', { finishedAt: now - 59 * 60000 });
+  scheduler.store.setMeta('job:sitemap', { finishedAt: now - 61 * 60000 });
+  scheduler.tick();
+  while (scheduler.current || scheduler.queue.length) await nextTurn();
+  assert.deepEqual(calls.filter(job => job !== 'deltas'), ['rank', 'sitemap']);
 });
 
 function makeScheduler(crawler, beforeJob) {
@@ -46,7 +44,7 @@ function makeScheduler(crawler, beforeJob) {
     getMeta: (key, initial) => meta.get(key) ?? initial,
     setMeta: (key, value) => meta.set(key, value)
   };
-  const config = { rankIntervalMinutes: 120, categoryDailyAt: times, sitemapDailyAt: times };
+  const config = { rankIntervalMinutes: 60, categoryIntervalMinutes: 60, sitemapIntervalMinutes: 60 };
   const http = { rate: { current: 1 }, pausedUntil: 0 };
   return new Scheduler({ crawler, store, config, http, worker: {}, beforeJob });
 }
@@ -101,10 +99,11 @@ test('全站暂停时保留计划和待执行任务，解除后补跑，不阻�
   scheduler.tick();
   assert.deepEqual(calls.filter(job => job !== 'deltas'), ['rank', 'rank', 'category', 'sitemap']);
   assert.equal(scheduler.lastRun('rank').ok, true);
-  assert.ok(scheduler.lastRun('category').slot);
+  assert.equal(scheduler.lastRun('category').ok, true);
+  assert.ok(scheduler.lastRun('category').finishedAt);
 });
 
-test('分类任务中途暂停时保留上次完成时段，恢复后才提交新时段', async () => {
+test('分类任务中途暂停时保留上次完成记录，恢复后才提交新记录', async () => {
   let interrupted = true;
   const scheduler = makeScheduler({
     async crawlCategories() {
@@ -115,20 +114,19 @@ test('分类任务中途暂停时保留上次完成时段，恢复后才提交�
     },
     async computeDeltas() {}
   });
-  const previous = { slot: 'previous' };
+  const previous = { finishedAt: Date.now() - 61 * 60e3, ok: true };
   scheduler.store.setMeta('job:category', previous);
   scheduler.store.setMeta('job:rank', { finishedAt: Date.now() });
   scheduler.store.setMeta('job:sitemap', { finishedAt: Date.now() });
   scheduler.tick();
   await nextTurn();
-  const slot = scheduler.history[0].slot;
-  assert.ok(slot);
+  assert.equal(scheduler.history[0].paused, true);
   assert.deepEqual(scheduler.lastRun('category'), previous);
   scheduler.http.pausedUntil = 0;
   scheduler.tick();
   await nextTurn();
-  assert.equal(scheduler.lastRun('category').slot, slot);
   assert.equal(scheduler.lastRun('category').ok, true);
+  assert.ok(scheduler.lastRun('category').finishedAt > previous.finishedAt);
 });
 
 test('手动任务在全站暂停时只排队一次，恢复后即使未到定时时间也会执行', async () => {

@@ -1,87 +1,30 @@
 'use strict';
 /**
- * 定时任务（按北京时间）：
+ * 定时任务：
  *   榜单      每 rankIntervalMinutes 分钟一次（同一榜日覆盖为最新数据）
- *   分类列表  每天 categoryDailyAt 中的各个时间点各一次
- *   站点地图  每天 sitemapDailyAt 中的各个时间点各一次
+ *   分类列表  每 categoryIntervalMinutes 分钟一次
+ *   站点地图  每 sitemapIntervalMinutes 分钟一次
  *   增量计算  每次榜单/分类抓完后
  * 首次启动按“榜单 → 分类 → 站点地图”的顺序立即跑一遍，让页面尽快有数据。
  * 任务串行执行；详情页抓取由 DetailWorker 在后台持续进行，与任务共用全局限速
  * （任务的请求优先于后台补库，见 http.js 的优先级调度）。
  */
-const { bjDay, bjClock } = require('./util');
+const { bjDay } = require('./util');
 
 const JOB_NAMES = { rank: '抓取榜单', category: '抓取分类列表', sitemap: '同步站点地图', deltas: '计算日增' };
+const INTERVAL_JOBS = [
+  { job: 'rank', configKey: 'rankIntervalMinutes' },
+  { job: 'category', configKey: 'categoryIntervalMinutes' },
+  { job: 'sitemap', configKey: 'sitemapIntervalMinutes' }
+];
 
-function parseSchedule(value) {
-  const source = Array.isArray(value) ? value : String(value || '').split(',');
-  const times = [];
-  for (const raw of source) {
-    const m = /^(\d{1,2}):(\d{2})$/.exec(String(raw || '').trim());
-    if (!m) continue;
-    const hour = Number(m[1]);
-    const minute = Number(m[2]);
-    if (hour > 23 || minute > 59) continue;
-    const total = hour * 60 + minute;
-    if (!times.includes(total)) times.push(total);
-  }
-  return times.sort((a, b) => a - b);
-}
-
-function normalizeDailyTimes(value, fallback = []) {
-  const times = parseSchedule(value);
-  return times.length ? times : parseSchedule(fallback);
-}
-
-function formatClock(minutes) {
-  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-}
-
-/** 当前时刻之前、当天最近一个计划时间；还没到当天第一个计划时间时返回前一天最后一个时间点。 */
-function latestDailySlot(value, now = Date.now()) {
-  const times = normalizeDailyTimes(value);
-  if (!times.length) return null;
-  const day = bjDay(now);
-  const minutes = bjClock(now).minutes;
-  let selected = null;
-  for (const time of times) if (minutes >= time) selected = time;
-  if (selected === null) {
-    const previousDay = bjDay(now - 86400000);
-    const time = times[times.length - 1];
-    return {
-      key: `${previousDay}@${formatClock(time)}`,
-      day: previousDay,
-      time: formatClock(time),
-      minutes: time,
-      startAt: Date.parse(`${previousDay}T${formatClock(time)}:00+08:00`)
-    };
-  }
-  const time = formatClock(selected);
-  return {
-    key: `${day}@${time}`,
-    day,
-    time,
-    minutes: selected,
-    startAt: Date.parse(`${day}T${time}:00+08:00`)
-  };
-}
-
-/** 返回本次应执行的时间点；同一时间点已执行过则返回 null。 */
-function dailyJobDue(lastRun, value, now = Date.now()) {
-  const slot = latestDailySlot(value, now);
-  if (!lastRun) {
-    return slot || {
-      key: `bootstrap:${bjDay(now)}`,
-      day: bjDay(now),
-      time: null,
-      minutes: null,
-      startAt: now
-    };
-  }
-  if (!slot) return null;
-  if (lastRun.slot) return lastRun.slot === slot.key ? null : slot;
+/** 上一轮完成后满指定间隔才再次执行；旧记录缺少完成时间时退回开始时间。 */
+function intervalJobDue(lastRun, intervalMinutes, now = Date.now()) {
+  const intervalMs = Number(intervalMinutes) * 60000;
+  if (!Number.isFinite(intervalMs) || intervalMs <= 0) return false;
+  if (!lastRun) return true;
   const lastAt = Number(lastRun.finishedAt || lastRun.startedAt || 0);
-  return lastAt >= slot.startAt ? null : slot;
+  return !Number.isFinite(lastAt) || lastAt <= 0 || now - lastAt >= intervalMs;
 }
 
 class Scheduler {
@@ -121,16 +64,9 @@ class Scheduler {
     // 记住当前稳定运行的速度，下次启动直接从这里开始
     if (this.http) this.store.setMeta('http:rate', this.http.rate.current);
     if (this.http?.pausedUntil > now) return;
-    const rank = this.lastRun('rank');
-    if (!rank || now - rank.finishedAt >= this.config.rankIntervalMinutes * 60000) this.run('rank');
-
-    const category = this.lastRun('category');
-    const categorySlot = dailyJobDue(category, this.config.categoryDailyAt, now);
-    if (categorySlot) this.run('category', { scheduleSlot: categorySlot.key });
-
-    const sitemap = this.lastRun('sitemap');
-    const sitemapSlot = dailyJobDue(sitemap, this.config.sitemapDailyAt, now);
-    if (sitemapSlot) this.run('sitemap', { scheduleSlot: sitemapSlot.key });
+    for (const { job, configKey } of INTERVAL_JOBS) {
+      if (intervalJobDue(this.lastRun(job), this.config[configKey], now)) this.run(job);
+    }
     // 暂停期间也能手动排队，即使本轮没有新增定时任务也要唤醒队列。
     this.pump();
   }
@@ -173,7 +109,6 @@ class Scheduler {
     const record = {
       job,
       day: bjDay(startedAt),
-      slot: options.scheduleSlot || null,
       startedAt,
       finishedAt,
       ok: !error,
@@ -207,8 +142,6 @@ class Scheduler {
 module.exports = {
   Scheduler,
   JOB_NAMES,
-  normalizeDailyTimes,
-  latestDailySlot,
-  dailyJobDue,
-  formatClock
+  INTERVAL_JOBS,
+  intervalJobDue
 };

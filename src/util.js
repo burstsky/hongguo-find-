@@ -9,7 +9,7 @@ function bjDay(ms = Date.now()) {
   return new Date(ms + BJ_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-/** 北京时间的时分（用于每日定时任务） */
+/** 北京时间的时分 */
 function bjClock(ms = Date.now()) {
   const d = new Date(ms + BJ_OFFSET_MS);
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, date: d.getUTCDate(), minutes: d.getUTCHours() * 60 + d.getUTCMinutes() };

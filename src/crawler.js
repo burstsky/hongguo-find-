@@ -273,13 +273,13 @@ class Crawler {
       if (keepExisting) this.log(`榜单 ${slug} 本次不完整（${unique.length} 条），保留已有的 ${existing.count} 条快照`);
       store.tx(() => {
         if (!keepExisting) store.saveRank(b.board, day, entry.updatedText, unique, now);
-        const check = store.prep('SELECT detail_at FROM series WHERE id = @id');
+        const check = store.prep('SELECT detail_at, first_visible, id_time FROM series WHERE id = @id');
         for (const it of unique) {
           store.upsertFromList({ ...it, name: it.title, type: it.type, tags: it.genres }, { typeSrc: 3, now });
           store.addStats(today, it.id, it);
           const row = check.get({ id: it.id });
           // 热播榜最先核实，其它榜单其次
-          if (!row?.detail_at || now - row.detail_at > 20 * 3600e3) store.enqueue(it.id, b.board === 'hot' ? 92 : 90, 'rank', now);
+          if (this.refreshDue(row, now)) store.enqueue(it.id, b.board === 'hot' ? 92 : 90, 'rank', now);
         }
         store.recomputeGroupsForIds(unique.map(x => x.id), now);
       });
@@ -326,15 +326,14 @@ class Crawler {
   ingestCategory(parsed, type, now) {
     const store = this.store;
     const today = bjDay(now);
-    const refreshMs = 7 * 86400e3;
     store.tx(() => {
-      const check = store.prep('SELECT detail_at, base_key, group_id FROM series WHERE id = @id');
+      const check = store.prep('SELECT detail_at, first_visible, id_time, base_key, group_id FROM series WHERE id = @id');
       const sibling = store.prep('SELECT 1 AS x FROM series WHERE base_key = @k AND group_id IS NOT NULL LIMIT 1');
       for (const it of parsed.items) {
         store.upsertFromList({ ...it, type: it.type || type }, { typeSrc: 3, castOverride: true, now });
         store.addStats(today, it.id, it);
         const row = check.get({ id: it.id });
-        if (!row?.detail_at || now - row.detail_at > refreshMs) {
+        if (this.refreshDue(row, now)) {
           // 剧名像某个已知多季系列的一季：优先核实，尽快并入系列
           const likelySeason = !row?.group_id && row?.base_key && sibling.get({ k: row.base_key });
           store.enqueue(it.id, likelySeason ? 91 : 60, likelySeason ? 'group' : 'category', now);
@@ -375,6 +374,7 @@ class Crawler {
 
   // ------------------------------------------------------------------ 站点地图
 
+  /** 详情页是否已超过上线年龄对应的刷新周期。 */
   refreshDue(row, now) {
     if (!row?.detail_at) return true;
     const born = row.first_visible || row.id_time || 0;

@@ -41,15 +41,15 @@ const DEFAULTS = {
 
   // ---- 任务 ----
   crawlEnabled: true,
-  rankIntervalMinutes: 120,     // 榜单每隔多久抓一次（同一榜日会覆盖为最新）
-  categoryDailyAt: ['08:00', '20:00'], // 北京时间：分类列表每天两次
-  sitemapDailyAt: ['08:00', '20:00'],  // 北京时间：站点地图每天两次
+  rankIntervalMinutes: 60,      // 榜单抓取间隔（同一榜日会覆盖为最新）
+  categoryIntervalMinutes: 60,  // 分类列表抓取间隔
+  sitemapIntervalMinutes: 60,   // 站点地图同步间隔
   categoryMaxPages: 34,         // 官网分类每个筛选最多 800 部（34 页）
   detailWorkers: 360,           // 详情页并发名额（只是排队名额，真实速度由自适应限速决定）
   jobConcurrency: 6,            // 定时任务（榜单/分类/站点地图）同时抓几页
   jobRetryDelays: [15000, 60000, 240000], // 定时任务里失败的页面：本轮最后按 15 秒、1 分钟、4 分钟退避重试
   backfillEnabled: true,        // 是否按站点地图逐步补全全部老剧（60 万+ 部，需要数天）
-  // 详情页刷新周期（天）：按上线时间分档
+  // 详情页刷新周期（天）：上线 30 天内、31~180 天、超过 180 天分别使用 recent/mid/old
   refreshDays: { recent: 1, mid: 7, old: 45 },
   groupDiscoverHours: 6         // 同一系列补季搜索的最小间隔
 };
@@ -111,6 +111,9 @@ function loadConfig(argv = process.argv.slice(2)) {
   config.startRequestsPerSecond = clamp(config.startRequestsPerSecond, config.minRequestsPerSecond, config.maxRequestsPerSecond);
   config.detailWorkers = clamp(config.detailWorkers, 1, config.maxConcurrency);
   config.jobConcurrency = clamp(config.jobConcurrency, 1, 32);
+  config.rankIntervalMinutes = clamp(config.rankIntervalMinutes, 1, 7 * 24 * 60);
+  config.categoryIntervalMinutes = clamp(config.categoryIntervalMinutes, 1, 7 * 24 * 60);
+  config.sitemapIntervalMinutes = clamp(config.sitemapIntervalMinutes, 1, 7 * 24 * 60);
   config.poolChallengePauseThreshold = clamp(config.poolChallengePauseThreshold, 1, 1000);
   config.poolChallengeWindowMs = clamp(config.poolChallengeWindowMs, 10000, 3600000);
   return config;

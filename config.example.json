@@ -8,8 +8,8 @@
   "maxConcurrency": 400,
   "detailWorkers": 360,
   "jobConcurrency": 6,
-  "rankIntervalMinutes": 120,
-  "categoryDailyAt": ["08:00", "20:00"],
-  "sitemapDailyAt": ["08:00", "20:00"],
+  "rankIntervalMinutes": 60,
+  "categoryIntervalMinutes": 60,
+  "sitemapIntervalMinutes": 60,
   "backfillEnabled": true
 }

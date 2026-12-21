@@ -12,7 +12,6 @@
   const time = ms => (ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : '—');
   const clock = ms => (ms ? new Date(ms).toLocaleTimeString('zh-CN', { hour12: false }) : '—');
   const pct = (a, b) => (b ? Math.min(100, (a / b) * 100) : 0);
-  const scheduleText = value => (Array.isArray(value) ? value : [value]).filter(Boolean).join('、');
 
   function render(s) {
     const c = s.counts;
@@ -84,7 +83,7 @@
         ${sched.current ? line('正在运行', `${esc(sched.current.name)} · ${esc(sched.current.progress || '')}`) : line('正在运行', '无')}
         ${sched.queued.length ? line('排队中', sched.queued.map(q => esc(q.name)).join('、')) : ''}
         ${lastRuns}
-        ${line('计划', `榜单每 ${s.config.rankIntervalMinutes} 分钟；分类 ${esc(scheduleText(s.config.categoryDailyAt))}；站点地图 ${esc(scheduleText(s.config.sitemapDailyAt))}`)}
+        ${line('计划', `榜单每 ${s.config.rankIntervalMinutes} 分钟；分类每 ${s.config.categoryIntervalMinutes} 分钟；站点地图每 ${s.config.sitemapIntervalMinutes} 分钟`)}
         ${line('老剧补库', s.config.backfillEnabled ? '开启' : '关闭')}
         <div class="jobs-actions">
           ${Object.entries(JOBS).map(([job, name]) => `<button class="btn" data-job="${job}" ${sched.enabled ? '' : 'disabled'}>立即${esc(name)}</button>`).join('')}

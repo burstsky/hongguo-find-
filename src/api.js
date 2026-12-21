@@ -548,8 +548,8 @@ class Api {
         adaptiveRate: this.config.adaptiveRate,
         detailWorkers: this.config.detailWorkers,
         rankIntervalMinutes: this.config.rankIntervalMinutes,
-        categoryDailyAt: this.config.categoryDailyAt,
-        sitemapDailyAt: this.config.sitemapDailyAt,
+        categoryIntervalMinutes: this.config.categoryIntervalMinutes,
+        sitemapIntervalMinutes: this.config.sitemapIntervalMinutes,
         backfillEnabled: this.config.backfillEnabled,
         crawlEnabled: this.config.crawlEnabled
       },
