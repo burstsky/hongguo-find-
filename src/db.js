@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS series (
   favorites INTEGER,
   shares INTEGER,
   rank_label TEXT,
+  reviews TEXT,
+  reviews_total INTEGER,
   paid INTEGER,
   cover TEXT,
   heat_d1 INTEGER,
@@ -216,7 +218,7 @@ class Store {
   /** 旧版本数据库补列（新增字段时保持兼容） */
   migrate() {
     const want = {
-      series: { upcoming: 'INTEGER NOT NULL DEFAULT 0', cover: 'TEXT', like_d1: 'INTEGER', like_d7: 'INTEGER' },
+      series: { upcoming: 'INTEGER NOT NULL DEFAULT 0', cover: 'TEXT', like_d1: 'INTEGER', like_d7: 'INTEGER', reviews: 'TEXT', reviews_total: 'INTEGER' },
       groups: { upcoming: 'INTEGER NOT NULL DEFAULT 0', like_d1: 'INTEGER', like_d7: 'INTEGER' },
       detail_queue: { seq: 'INTEGER NOT NULL DEFAULT 0', last_error: 'TEXT' }
     };
@@ -441,10 +443,10 @@ class Store {
     this.prep(`
       INSERT INTO series (id, name, base_title, base_key, season_no, id_time, type, type_src, episodes, episodes_total,
         episode_text, finished, first_visible, intro, tags, actors, record_no, group_id, group_official, novel, next_season,
-        heat, rating, rating_count, likes, favorites, rank_label, paid, cover, offline, upcoming, detail_at, created_at, updated_at)
+        heat, rating, rating_count, likes, favorites, rank_label, reviews, reviews_total, paid, cover, offline, upcoming, detail_at, created_at, updated_at)
       VALUES (@id, @name, @base_title, @base_key, @season_no, @id_time, @type, @type_src, @episodes, @episodes_total,
         @episode_text, @finished, @first_visible, @intro, @tags, @actors, @record_no, @group_id, @group_official, @novel, @next_season,
-        @heat, @rating, @rating_count, @likes, @favorites, @rank_label, @paid, @cover, 0, @upcoming, @now, @now, @now)
+        @heat, @rating, @rating_count, @likes, @favorites, @rank_label, @reviews, @reviews_total, @paid, @cover, 0, @upcoming, @now, @now, @now)
       ON CONFLICT(id) DO UPDATE SET
         name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE series.name END,
         base_title = CASE WHEN excluded.name <> '' THEN excluded.base_title ELSE series.base_title END,
@@ -471,6 +473,8 @@ class Store {
         likes = COALESCE(excluded.likes, series.likes),
         favorites = COALESCE(excluded.favorites, series.favorites),
         rank_label = excluded.rank_label,
+        reviews = COALESCE(excluded.reviews, series.reviews),
+        reviews_total = COALESCE(excluded.reviews_total, series.reviews_total),
         paid = COALESCE(excluded.paid, series.paid),
         cover = COALESCE(excluded.cover, series.cover),
         offline = 0,
@@ -503,6 +507,8 @@ class Store {
       likes: d.likes,
       favorites: d.favorites,
       rank_label: d.rankLabel,
+      reviews: d.reviews?.length ? JSON.stringify(d.reviews) : null,
+      reviews_total: d.reviews?.length ? d.reviewsTotal ?? null : null,
       paid: d.paid,
       cover: d.cover || null,
       upcoming: d.firstVisible && d.firstVisible * 1000 > now ? 1 : 0,

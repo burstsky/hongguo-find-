@@ -356,6 +356,45 @@ test('系列详情接口返回分季明细', async () => {
   assert.equal(r.series.episodes, 160);
 });
 
+test('详情页热评落库并通过系列详情接口返回', async () => {
+  const store = new Store(':memory:');
+  const id = '780000000000000077';
+  const reviews = [
+    { id: 'r1', user: '甲', content: '好看', rating: 10, likes: 145, time: 1796666336 },
+    { id: 'r2', user: '乙', content: '不错', rating: 9, likes: 132, time: 1796714925 }
+  ];
+  const base = { id, name: '热评测试剧', episodes: 10, firstVisible: Math.floor(NOW / 1000) - DAY_SEC, tags: [], cast: [], related: [] };
+  store.upsertFromDetail({ ...base, reviews, reviewsTotal: 1232 }, NOW);
+  const r = await api(store).series(id);
+  assert.deepEqual(r.series.reviews, reviews);
+  assert.equal(r.series.reviewsTotal, 1232);
+
+  // 后续详情响应里没有热评时保留已存的热评
+  store.upsertFromDetail({ ...base, reviews: [], reviewsTotal: null }, NOW + 1000);
+  const kept = await api(store).series(id);
+  assert.deepEqual(kept.series.reviews, reviews);
+  assert.equal(kept.series.reviewsTotal, 1232);
+});
+
+test('旧数据库启动时补齐热评列', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hg-reviews-'));
+  const file = path.join(dir, 'test.db');
+  let store;
+  try {
+    store = new Store(file);
+    store.prep('ALTER TABLE series DROP COLUMN reviews').run();
+    store.prep('ALTER TABLE series DROP COLUMN reviews_total').run();
+    store.close();
+    store = new Store(file);
+    const cols = store.prep('PRAGMA table_info(series)').all().map(r => r.name);
+    assert.ok(cols.includes('reviews'));
+    assert.ok(cols.includes('reviews_total'));
+  } finally {
+    store?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('封面 key：详情/列表写入，空值不覆盖，接口返回 CDN 缩略图地址', () => {
   const store = new Store(':memory:');
   const id = '7712756416481610777';

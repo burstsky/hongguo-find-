@@ -31,6 +31,11 @@
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${line('heat', '#e5262f')}${line('favorites', '#2f6fe5')}</svg>`;
   }
 
+  function stars(rating) {
+    const filled = Math.max(0, Math.min(5, Math.round(Number(rating) / 2)));
+    return '★'.repeat(filled) + (filled < 5 ? `<i>${'☆'.repeat(5 - filled)}</i>` : '');
+  }
+
   function render(data) {
     const s = data.series;
     const g = data.group;
@@ -62,6 +67,19 @@
         <td class="r num"${x.ratingCount ? ` title="${int(x.ratingCount)} 人评分"` : ''}>${x.rating ? Number(x.rating).toFixed(1) : '—'}</td>
         <td>${x.offline ? '已下架' : x.upcoming ? '预约中' : x.finished === 0 ? '连载中' : x.finished === 1 ? '完结' : '—'}</td>
       </tr>`).join('');
+
+    const reviews = Array.isArray(s.reviews) ? s.reviews : [];
+    const reviewCards = reviews.map(r => `
+      <article class="review">
+        <div class="review-date">${date(r.time)}</div>
+        <div class="review-text">${esc(r.content)}</div>
+        <div class="review-foot">
+          <span class="review-avatar" aria-hidden="true">${esc((r.user || '匿').slice(0, 1))}</span>
+          <span class="review-user" title="${esc(r.user)}">${esc(r.user || '匿名用户')}</span>
+          ${r.rating ? `<span class="review-stars" title="${Number(r.rating)} 分">${stars(r.rating)}</span>` : ''}
+          <span class="review-likes" title="点赞">♡ ${int(r.likes)}</span>
+        </div>
+      </article>`).join('');
 
     main.innerHTML = `
       <section class="hero">
@@ -115,7 +133,10 @@
       </dl>
 
       <h2 class="section-title">本季走势</h2>
-      <div class="chart">${chart(data.history)}</div>`;
+      <div class="chart">${chart(data.history)}</div>
+      ${reviewCards ? `
+      <h2 class="section-title">热评${s.reviewsTotal ? ` · ${int(s.reviewsTotal)}` : ''}</h2>
+      <div class="reviews">${reviewCards}</div>` : ''}`;
 
     document.getElementById('refresh').addEventListener('click', () => load(true));
     clearTimeout(pollTimer);

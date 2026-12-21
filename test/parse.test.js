@@ -60,6 +60,32 @@ test('详情页：仅提供编号和剧名的精简详情有效', () => {
   assert.equal(detail.cover, null);
 });
 
+test('详情页：热评取官网顺序前 4 条，缺失时为空', () => {
+  const reviews = Array.from({ length: 6 }, (_, i) => ({
+    review_id: `r${i + 1}`, content: `评论${i + 1}`, rating: 10 - i, digg_count: String(100 - i),
+    create_time: String(1796666336 + i), user_name: `用户${i + 1}`
+  }));
+  reviews.unshift({ review_id: 'bad', content: '  ', rating: 10, digg_count: '1', create_time: '1', user_name: '空评论' });
+  const router = {
+    loaderData: {
+      detail_page: {
+        seriesDetail: { series_id: '7716102616635149374', series_name: '测试剧' },
+        seriesSocialInfo: { reviews: { total_count: '1232', reviews } }
+      }
+    }
+  };
+  const d = p.parseDetail(`window._ROUTER_DATA = ${JSON.stringify(router)}`);
+  assert.equal(d.reviews.length, 4);
+  assert.equal(d.reviewsTotal, 1232);
+  assert.deepEqual(d.reviews[0], { id: 'r1', user: '用户1', content: '评论1', rating: 10, likes: 100, time: 1796666336 });
+  assert.equal(d.reviews[3].id, 'r4');
+
+  const plain = { loaderData: { detail_page: { seriesDetail: { series_id: '7716102616635149374', series_name: '测试剧' } } } };
+  const none = p.parseDetail(`window._ROUTER_DATA = ${JSON.stringify(plain)}`);
+  assert.deepEqual(none.reviews, []);
+  assert.equal(none.reviewsTotal, null);
+});
+
 test('详情页：缺失详情、无效编号和空剧名不能覆盖已有记录', () => {
   for (const seriesDetail of [
     undefined, null, [], {}, { series_id: 'abc' }, { series_id: ['123456'], series_name: '测试' },

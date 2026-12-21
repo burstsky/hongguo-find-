@@ -5,7 +5,7 @@
  *
  *  - 详情页 /detail?series_id=…  → window._ROUTER_DATA.loaderData.detail_page
  *      seriesDetail（集数、上线时间、标签、season_info.series_group_id）
- *      seriesSocialInfo（评分、点赞、收藏、热度）、faqs（已上线 N 季、原著）
+ *      seriesSocialInfo（评分、点赞、收藏、热度、热评）、faqs（已上线 N 季、原著）
  *    以及流式脚本 data-fn-name="r" 里的 recommendations.relatedDramas（相关作品）
  *  - 榜单页 /rank/<slug>?page=N → loaderData["rank_<slug>/page"].content.rankList
  *  - 分类页 /category/<type>/<genre>?page=N → loaderData["category_$"].recommendList
@@ -123,6 +123,26 @@ function strList(list) {
   return Array.isArray(list) ? list.map(x => String(x ?? '').trim()).filter(Boolean) : [];
 }
 
+/** 详情页内嵌的热评：官网按热评顺序返回，页面只展示前 4 条 */
+function hotReviews(raw) {
+  const items = [];
+  for (const r of Array.isArray(raw?.reviews) ? raw.reviews : []) {
+    const content = String(r?.content ?? '').trim();
+    const id = String(r?.review_id ?? '').trim();
+    if (!content) continue;
+    items.push({
+      id,
+      user: String(r?.user_name ?? '').trim(),
+      content,
+      rating: toInt(r?.rating),
+      likes: toInt(r?.digg_count),
+      time: toInt(r?.create_time)
+    });
+    if (items.length === 4) break;
+  }
+  return { total: toInt(raw?.total_count), items };
+}
+
 /**
  * 封面地址 → 图片 key。详情页给的是带签名、约 60 天过期的地址，列表页给的是无签名地址，
  * 两者都形如 …/novel-pic/<key>~tplv-…，只保存 key，展示时再拼无签名的缩略图地址。
@@ -168,6 +188,7 @@ function parseDetail(html, expectId) {
   if (typeof sd.series_name !== 'string' || !sd.series_name.trim()) throw new Error('详情页缺少剧名');
   const social = page.seriesSocialInfo || {};
   const ep = episodeInfo(sd.series_episode_info);
+  const reviews = hotReviews(social.reviews);
 
   let groupOfficial = null;
   let novel = null;
@@ -214,6 +235,8 @@ function parseDetail(html, expectId) {
     likes: toInt(social.series_like_count),
     favorites: toInt(social.series_favorite_count),
     rankLabel: social.rank_label || null,
+    reviews: reviews.items,
+    reviewsTotal: reviews.total,
     related,
     hasMoreRelated: Boolean(rec?.hasMoreRelatedDramas)
   };

@@ -512,6 +512,8 @@ class Api {
         likes: row.likes,
         favorites: row.favorites,
         rankLabel: row.rank_label,
+        reviews: row.reviews ? JSON.parse(row.reviews) : [],
+        reviewsTotal: row.reviews_total ?? null,
         offline: row.offline,
         upcoming: row.upcoming,
         detailAt: row.detail_at,
