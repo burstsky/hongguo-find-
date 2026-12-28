@@ -94,6 +94,7 @@ test('多季合并中位数：忽略空值，偶数季取平均并四舍五入�
   store.prep('UPDATE series SET heat_d1 = NULL, fav_d1 = 15, like_d1 = NULL, heat_d7 = 0, fav_d7 = 200, like_d7 = 200 WHERE id = @id').run({ id: members[1][0] });
   store.prep('UPDATE series SET heat_d1 = 30, fav_d1 = 25, like_d1 = 300, heat_d7 = NULL, fav_d7 = 300, like_d7 = NULL WHERE id = @id').run({ id: members[2][0] });
   store.prep('UPDATE series SET heat_d1 = 20, fav_d1 = 35, like_d1 = 200, heat_d7 = 10, fav_d7 = 400, like_d7 = 100 WHERE id = @id').run({ id: members[3][0] });
+  store.prep('UPDATE series SET delta_day = @day WHERE group_id = @group').run({ day: bjDay(NOW), group });
 
   const g = store.recomputeGroup(`g:${group}`, NOW);
   assert.equal(g.total_episodes, 100);
@@ -114,6 +115,7 @@ test('多季合并中位数：忽略空值，偶数季取平均并四舍五入�
     tags: [], cast: [], related: [], heat: 123, favorites: 45, likes: 67, rating: 9, ratingCount: 8
   }, NOW);
   store.prep('UPDATE series SET heat_d1 = 6, fav_d1 = 7, like_d1 = 10, heat_d7 = 8, fav_d7 = 9, like_d7 = 11 WHERE id = @id').run({ id: singleId });
+  store.prep('UPDATE series SET delta_day = @day WHERE id = @id').run({ id: singleId, day: bjDay(NOW) });
   const single = store.recomputeGroup(`s:${singleId}`, NOW);
   assert.equal(single.heat, 123);
   assert.equal(single.favorites, 45);
@@ -141,7 +143,7 @@ test('已有数据库启动时自动回填多季中位数指标', () => {
       UPDATE groups SET heat = 9000000, favorites = 450000, likes = 180000, heat_d1 = 123
       WHERE gkey = @k
     `).run({ k: `g:${GROUP}` });
-    store.prep("DELETE FROM meta WHERE name = 'groups:metrics:median-v1'").run();
+    store.prep("DELETE FROM meta WHERE name = 'groups:metrics:median-v2-rated-samples'").run();
     store.close();
 
     store = new Store(file);
@@ -150,7 +152,7 @@ test('已有数据库启动时自动回填多季中位数指标', () => {
     assert.equal(g.favorites, 50000);
     assert.equal(g.likes, 20000);
     assert.equal(g.heat_d1, 5);
-    assert.equal(store.getMeta('groups:metrics:median-v1', false), true);
+    assert.equal(store.getMeta('groups:metrics:median-v2-rated-samples', false), true);
   } finally {
     store?.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -198,7 +200,7 @@ test('短剧大全：多季合并、搜季名、按总集数筛选', () => {
   store.upsertFromDetail({ id: '7712756416481610777', name: '再婚关系', episodes: 69, firstVisible: Math.floor(NOW / 1000) - 3 * DAY_SEC, tags: ['爱情'], cast: ['姚慧'], related: [], heat: 64490000, favorites: 677000 }, NOW);
   store.recomputeGroup('s:7712756416481610777', NOW);
   const a = api(store);
-  let r = a.scan({});
+  let r = a.scan({ sort: 'heat' });
   assert.equal(r.total, 2);
   assert.equal(r.items[0].title, '再婚关系'); // 热度最高
   assert.equal(r.items[1].heat, 5000000);

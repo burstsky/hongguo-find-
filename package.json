@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node --no-warnings server.js",
     "serve": "node --no-warnings server.js --no-crawl",
-    "test": "node --no-warnings --test",
+    "test": "node --no-warnings --test --test-timeout=60000",
     "crawl:rank": "node --no-warnings server.js --once rank",
     "crawl:category": "node --no-warnings server.js --once category",
     "crawl:sitemap": "node --no-warnings server.js --once sitemap",

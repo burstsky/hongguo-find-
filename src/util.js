@@ -78,7 +78,24 @@ function splitTags(text) {
   return String(text || '').split('|').filter(Boolean);
 }
 
+/** null 表示未观测；非空坏数据必须在进入计算前报错。 */
+function optionalNumber(value, field, { min = -Infinity, max = Infinity, integer = false } = {}) {
+  if (value == null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new TypeError(`${field} 必须是有限数值或 null`);
+  if (value < min || value > max || (integer && !Number.isInteger(value))) throw new RangeError(`${field} 超出有效范围`);
+  return value;
+}
+
+function median(values, roundEven = false) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2) return sorted[middle];
+  const value = sorted[middle - 1] / 2 + sorted[middle] / 2;
+  return roundEven ? Math.round(value) : value;
+}
+
 module.exports = {
   BJ_OFFSET_MS, DAY_MS, bjDay, bjClock, dayAdd, dayDiff, onlineDays, idTimeSec,
-  parseBoardDay, parseClock, sleep, sqlValue, joinTags, splitTags
+  parseBoardDay, parseClock, sleep, sqlValue, joinTags, splitTags, optionalNumber, median
 };

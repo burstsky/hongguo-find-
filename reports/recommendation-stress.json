@@ -1,0 +1,2156 @@
+{
+  "generatedAt": "2026-12-27T08:21:07.016Z",
+  "snapshot": {
+    "path": "C:\\Users\\一土先生\\.codex\\worktrees\\aca8\\hongguo-find-\\data\\recommendation-validation\\snapshot.json.gz",
+    "sha256": "b0b7bccdfd5393e530710ecfccf447b29f063d6e147eb113a587ccd7bc920b95",
+    "day": "2026-12-27",
+    "from": "2026-12-20"
+  },
+  "history": {
+    "path": "C:\\Users\\一土先生\\.codex\\worktrees\\aca8\\hongguo-find-\\data\\recommendation-validation\\history.json.gz",
+    "sha256": "64dc2a40daf767ff1492a4e2a3f0dd85f66646878e746e723efff91691633dc4",
+    "featureDay": "2026-12-20",
+    "targetDay": "2026-12-27",
+    "dataset": {
+      "from": "2026-12-14",
+      "day": "2026-12-27",
+      "fixedSeasons": 30894,
+      "fixedGroups": 26671
+    },
+    "caveat": "单一时间切分：前7天构造分数，后7天检查热度、收藏、点赞的正增量。行为代理=热度增量+50×收藏增量+20×点赞增量；不是独立评分口碑、观看时长或个人偏好。",
+    "result": {
+      "groups": 26671,
+      "futurePositiveGroups": 23579,
+      "spearmanScoreVsGrowth": 0.521189332262182,
+      "predictedTop100InFutureTop100": 15,
+      "futureTop100CoveredByPrediction": 15,
+      "predictedTop100MedianGrowth": 1639636.5,
+      "allMedianGrowth": 90000,
+      "futureTop100MedianGrowth": 32158435.5
+    }
+  },
+  "stress": [
+    {
+      "name": "only-rating",
+      "note": "极端：只保留评分",
+      "overlap": {
+        "20": 7,
+        "50": 23,
+        "100": 49
+      },
+      "movedOver100": 654538,
+      "maxAbsShift": 599349,
+      "biggest": [
+        {
+          "title": "拒绝天命女主！剑尊只爱恶毒女配",
+          "key": "g:7698748902098340926",
+          "before": 56722,
+          "after": 656071,
+          "shift": -599349
+        },
+        {
+          "title": "共感玩偶窥心，斩断虚情赴温柔",
+          "key": "s:7668994406875139097",
+          "before": 58086,
+          "after": 656070,
+          "shift": -597984
+        },
+        {
+          "title": "天降五宝，傅总请查收",
+          "key": "s:7393259402934881304",
+          "before": 171863,
+          "after": 654963,
+          "shift": -483100
+        },
+        {
+          "title": "摄政王妃野翻天",
+          "key": "s:7332036092981414974",
+          "before": 169892,
+          "after": 652004,
+          "shift": -482112
+        },
+        {
+          "title": "圣龙九霄",
+          "key": "s:7388018196441205784",
+          "before": 169492,
+          "after": 649426,
+          "shift": -479934
+        },
+        {
+          "title": "萌宝找上门，妈咪请签收",
+          "key": "s:7293730013956803622",
+          "before": 167547,
+          "after": 646937,
+          "shift": -479390
+        },
+        {
+          "title": "修罗战皇",
+          "key": "s:7293797218270579738",
+          "before": 172761,
+          "after": 650763,
+          "shift": -478002
+        },
+        {
+          "title": "八零赶海，觉醒海兽图鉴养嫂",
+          "key": "s:7685611280924675096",
+          "before": 178286,
+          "after": 656061,
+          "shift": -477775
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 310,
+          "beforeScore": 92.73,
+          "afterScore": 91.27
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 499,
+          "beforeScore": 92.5,
+          "afterScore": 90.38
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 418222,
+          "beforeScore": 43.65,
+          "afterScore": 50
+        }
+      ]
+    },
+    {
+      "name": "only-long-term",
+      "note": "极端：只保留长期热度、收藏、点赞",
+      "overlap": {
+        "20": 7,
+        "50": 22,
+        "100": 51
+      },
+      "movedOver100": 650737,
+      "maxAbsShift": 199771,
+      "biggest": [
+        {
+          "title": "天降萌宝小阎君",
+          "key": "s:7581390474280193049",
+          "before": 17278,
+          "after": 217049,
+          "shift": -199771
+        },
+        {
+          "title": "这一世，我要当摄政女王",
+          "key": "s:7554271048644971544",
+          "before": 20714,
+          "after": 211673,
+          "shift": -190959
+        },
+        {
+          "title": "夜色缠枝",
+          "key": "s:7568807412925205529",
+          "before": 20326,
+          "after": 209468,
+          "shift": -189142
+        },
+        {
+          "title": "爸妈去世后黄毛弟弟成了我的监护人",
+          "key": "s:7689303574886501401",
+          "before": 12919,
+          "after": 201773,
+          "shift": -188854
+        },
+        {
+          "title": "烽火照归途",
+          "key": "s:7563616112122792984",
+          "before": 15895,
+          "after": 204635,
+          "shift": -188740
+        },
+        {
+          "title": "萌宝心声罩全家",
+          "key": "s:7582625616839593022",
+          "before": 14885,
+          "after": 202295,
+          "shift": -187410
+        },
+        {
+          "title": "我的喜欢是道超纲题",
+          "key": "s:7530477483410345022",
+          "before": 18494,
+          "after": 203699,
+          "shift": -185205
+        },
+        {
+          "title": "斩天劫吴刚传",
+          "key": "s:7657832481625754648",
+          "before": 40473,
+          "after": 222780,
+          "shift": -182307
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 31,
+          "beforeScore": 92.73,
+          "afterScore": 97.62
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 22,
+          "beforeScore": 92.5,
+          "afterScore": 98.1
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 363620,
+          "beforeScore": 43.65,
+          "afterScore": 32.72
+        }
+      ]
+    },
+    {
+      "name": "only-seven-day",
+      "note": "极端：只保留七日趋势",
+      "overlap": {
+        "20": 0,
+        "50": 0,
+        "100": 2
+      },
+      "movedOver100": 655488,
+      "maxAbsShift": 655110,
+      "biggest": [
+        {
+          "title": "太阳的背面",
+          "key": "s:7559133602617773081",
+          "before": 700,
+          "after": 655810,
+          "shift": -655110
+        },
+        {
+          "title": "像烟花一样灿烂",
+          "key": "s:7571307828124601406",
+          "before": 886,
+          "after": 655815,
+          "shift": -654929
+        },
+        {
+          "title": "她靠修仙在现代风生水起",
+          "key": "s:7543841024951454782",
+          "before": 772,
+          "after": 655657,
+          "shift": -654885
+        },
+        {
+          "title": "美人娇纵",
+          "key": "s:7499005697003097150",
+          "before": 972,
+          "after": 655827,
+          "shift": -654855
+        },
+        {
+          "title": "破产后，被哥哥扔到他死对头家里",
+          "key": "s:7525371623193463870",
+          "before": 1084,
+          "after": 655907,
+          "shift": -654823
+        },
+        {
+          "title": "屠户之子的科举之路",
+          "key": "s:7555741008055520281",
+          "before": 1024,
+          "after": 655838,
+          "shift": -654814
+        },
+        {
+          "title": "云渺",
+          "key": "s:7497844397959023678",
+          "before": 1052,
+          "after": 655847,
+          "shift": -654795
+        },
+        {
+          "title": "被读心后，团宠大小姐人设又崩了",
+          "key": "s:7565806965402635326",
+          "before": 1249,
+          "after": 655996,
+          "shift": -654747
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 5895,
+          "beforeScore": 92.73,
+          "afterScore": 83.76
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 5783,
+          "beforeScore": 92.5,
+          "afterScore": 84.17
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 411450,
+          "beforeScore": 43.65,
+          "afterScore": 50
+        }
+      ]
+    },
+    {
+      "name": "all-trend-missing",
+      "note": "七日趋势全部缺失，按中性分处理",
+      "overlap": {
+        "20": 16,
+        "50": 44,
+        "100": 83
+      },
+      "movedOver100": 212671,
+      "maxAbsShift": 80230,
+      "biggest": [
+        {
+          "title": "爹地骗我,我有四个病秧哥哥",
+          "key": "s:7717287471418985497",
+          "before": 72693,
+          "after": 152923,
+          "shift": -80230
+        },
+        {
+          "title": "星际幼儿园：把小凶兽养成乖乖崽",
+          "key": "s:7720207415517400089",
+          "before": 65555,
+          "after": 145116,
+          "shift": -79561
+        },
+        {
+          "title": "修仙界来了两个少主第一季",
+          "key": "s:7719153248082349118",
+          "before": 67344,
+          "after": 146202,
+          "shift": -78858
+        },
+        {
+          "title": "终焉黑光：红骸",
+          "key": "s:7713552553736162329",
+          "before": 79797,
+          "after": 157565,
+          "shift": -77768
+        },
+        {
+          "title": "最后一堂解剖课",
+          "key": "s:7712719269460462616",
+          "before": 74631,
+          "after": 152268,
+          "shift": -77637
+        },
+        {
+          "title": "一个人的刀",
+          "key": "s:7719480090966379545",
+          "before": 67174,
+          "after": 144652,
+          "shift": -77478
+        },
+        {
+          "title": "传武",
+          "key": "s:7710189528274717758",
+          "before": 79992,
+          "after": 157338,
+          "shift": -77346
+        },
+        {
+          "title": "执念清除，按次收费",
+          "key": "s:7711996199452036158",
+          "before": 79003,
+          "after": 156228,
+          "shift": -77225
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 60,
+          "beforeScore": 92.73,
+          "afterScore": 88.68
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 72,
+          "beforeScore": 92.5,
+          "afterScore": 88.4
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358034,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    },
+    {
+      "name": "all-rating-missing",
+      "note": "评分全部缺失，按中性分处理",
+      "overlap": {
+        "20": 8,
+        "50": 25,
+        "100": 51
+      },
+      "movedOver100": 176144,
+      "maxAbsShift": 173003,
+      "biggest": [
+        {
+          "title": "斩天劫吴刚传",
+          "key": "s:7657832481625754648",
+          "before": 40473,
+          "after": 213476,
+          "shift": -173003
+        },
+        {
+          "title": "天降萌宝小阎君",
+          "key": "s:7581390474280193049",
+          "before": 17278,
+          "after": 176872,
+          "shift": -159594
+        },
+        {
+          "title": "寒门药香，十里首富",
+          "key": "s:7663813142928952345",
+          "before": 34815,
+          "after": 190379,
+          "shift": -155564
+        },
+        {
+          "title": "烽火照归途",
+          "key": "s:7563616112122792984",
+          "before": 15895,
+          "after": 167387,
+          "shift": -151492
+        },
+        {
+          "title": "我在淄博有点忙",
+          "key": "s:7674450116941466648",
+          "before": 60563,
+          "after": 211461,
+          "shift": -150898
+        },
+        {
+          "title": "这一世，我要当摄政女王",
+          "key": "s:7554271048644971544",
+          "before": 20714,
+          "after": 171063,
+          "shift": -150349
+        },
+        {
+          "title": "夜色缠枝",
+          "key": "s:7568807412925205529",
+          "before": 20326,
+          "after": 169129,
+          "shift": -148803
+        },
+        {
+          "title": "爸妈去世后黄毛弟弟成了我的监护人",
+          "key": "s:7689303574886501401",
+          "before": 12919,
+          "after": 161438,
+          "shift": -148519
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 125,
+          "beforeScore": 92.73,
+          "afterScore": 72.1
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 96,
+          "beforeScore": 92.5,
+          "afterScore": 72.31
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358027,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    },
+    {
+      "name": "missing-heat",
+      "note": "全库移除该指标",
+      "overlap": {
+        "20": 9,
+        "50": 37,
+        "100": 73
+      },
+      "movedOver100": 650518,
+      "maxAbsShift": 141060,
+      "biggest": [
+        {
+          "title": "前夫拿女儿学费请岳父",
+          "key": "s:7713570948598729790",
+          "before": 488497,
+          "after": 629557,
+          "shift": -141060
+        },
+        {
+          "title": "回村种出天价草莓",
+          "key": "s:7720477541345020953",
+          "before": 477677,
+          "after": 615953,
+          "shift": -138276
+        },
+        {
+          "title": "风起九二：那年少年归",
+          "key": "s:7717002311788137496",
+          "before": 503840,
+          "after": 641720,
+          "shift": -137880
+        },
+        {
+          "title": "一槽藏古今，一念见初心",
+          "key": "s:7721052056512891928",
+          "before": 461808,
+          "after": 599541,
+          "shift": -137733
+        },
+        {
+          "title": "开旧皮卡回乡，工程队登门而来",
+          "key": "s:7714630204009745432",
+          "before": 489327,
+          "after": 626781,
+          "shift": -137454
+        },
+        {
+          "title": "两个儿子的母亲",
+          "key": "s:7717594534292491289",
+          "before": 496439,
+          "after": 633371,
+          "shift": -136932
+        },
+        {
+          "title": "他们辞职那天，我签下四间铺",
+          "key": "s:7712698669903907902",
+          "before": 482903,
+          "after": 619715,
+          "shift": -136812
+        },
+        {
+          "title": "小舅子请全家吃午夜饭，刷的是我的储值卡",
+          "key": "s:7711938169226152984",
+          "before": 492329,
+          "after": 628930,
+          "shift": -136601
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 264,
+          "beforeScore": 92.73,
+          "afterScore": 82.86
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 315,
+          "beforeScore": 92.5,
+          "afterScore": 82.51
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 343606,
+          "beforeScore": 43.65,
+          "afterScore": 40.93
+        }
+      ]
+    },
+    {
+      "name": "missing-favorites",
+      "note": "全库移除该指标",
+      "overlap": {
+        "20": 18,
+        "50": 45,
+        "100": 91
+      },
+      "movedOver100": 649383,
+      "maxAbsShift": 183653,
+      "biggest": [
+        {
+          "title": "农家媳妇能顶半边天",
+          "key": "s:7676430057832713240",
+          "before": 364772,
+          "after": 548425,
+          "shift": -183653
+        },
+        {
+          "title": "身陷沧屿，绝地逢生",
+          "key": "s:7717900431510211608",
+          "before": 349805,
+          "after": 170354,
+          "shift": 179451
+        },
+        {
+          "title": "二选一别选我",
+          "key": "s:7598521553071901720",
+          "before": 418842,
+          "after": 592554,
+          "shift": -173712
+        },
+        {
+          "title": "这顿霸王餐，我不买了！",
+          "key": "s:7706035952266775577",
+          "before": 281962,
+          "after": 452718,
+          "shift": -170756
+        },
+        {
+          "title": "粥暖人心",
+          "key": "s:7580923528464043032",
+          "before": 375165,
+          "after": 545710,
+          "shift": -170545
+        },
+        {
+          "title": "每天通勤六个小时的人生",
+          "key": "s:7697155122647813182",
+          "before": 343953,
+          "after": 514000,
+          "shift": -170047
+        },
+        {
+          "title": "一声兄弟，一辈子",
+          "key": "s:7689357708461345854",
+          "before": 339598,
+          "after": 509553,
+          "shift": -169955
+        },
+        {
+          "title": "海难流落荒岛·海屿同行",
+          "key": "s:7718082699059022910",
+          "before": 368984,
+          "after": 202000,
+          "shift": 166984
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 87,
+          "beforeScore": 92.73,
+          "afterScore": 79.36
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 100,
+          "beforeScore": 92.5,
+          "afterScore": 79.04
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 376783,
+          "beforeScore": 43.65,
+          "afterScore": 38.65
+        }
+      ]
+    },
+    {
+      "name": "missing-likes",
+      "note": "全库移除该指标",
+      "overlap": {
+        "20": 18,
+        "50": 46,
+        "100": 92
+      },
+      "movedOver100": 649035,
+      "maxAbsShift": 184427,
+      "biggest": [
+        {
+          "title": "爱情镜片",
+          "key": "s:7602675317592820761",
+          "before": 462081,
+          "after": 646508,
+          "shift": -184427
+        },
+        {
+          "title": "这顿霸王餐，我不买了！",
+          "key": "s:7706035952266775577",
+          "before": 281962,
+          "after": 118368,
+          "shift": 163594
+        },
+        {
+          "title": "身陷沧屿，绝地逢生",
+          "key": "s:7717900431510211608",
+          "before": 349805,
+          "after": 509583,
+          "shift": -159778
+        },
+        {
+          "title": "小杨放弃",
+          "key": "s:7586961438757882905",
+          "before": 453606,
+          "after": 612641,
+          "shift": -159035
+        },
+        {
+          "title": "请不到的丧假",
+          "key": "s:7627066426372672537",
+          "before": 473344,
+          "after": 629270,
+          "shift": -155926
+        },
+        {
+          "title": "神豪克星",
+          "key": "s:7623709697010322456",
+          "before": 273652,
+          "after": 119100,
+          "shift": 154552
+        },
+        {
+          "title": "橡胶跑道上的暖光",
+          "key": "s:7678324152729619481",
+          "before": 391146,
+          "after": 239294,
+          "shift": 151852
+        },
+        {
+          "title": "大宋渡头吃个饭，你端出湘菜魂第一季",
+          "key": "s:7717636186109398040",
+          "before": 340450,
+          "after": 190609,
+          "shift": 149841
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 101,
+          "beforeScore": 92.73,
+          "afterScore": 78.93
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 115,
+          "beforeScore": 92.5,
+          "afterScore": 78.73
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 369994,
+          "beforeScore": 43.65,
+          "afterScore": 38.73
+        }
+      ]
+    },
+    {
+      "name": "missing-rating",
+      "note": "全库移除该指标",
+      "overlap": {
+        "20": 8,
+        "50": 25,
+        "100": 51
+      },
+      "movedOver100": 176144,
+      "maxAbsShift": 173003,
+      "biggest": [
+        {
+          "title": "斩天劫吴刚传",
+          "key": "s:7657832481625754648",
+          "before": 40473,
+          "after": 213476,
+          "shift": -173003
+        },
+        {
+          "title": "天降萌宝小阎君",
+          "key": "s:7581390474280193049",
+          "before": 17278,
+          "after": 176872,
+          "shift": -159594
+        },
+        {
+          "title": "寒门药香，十里首富",
+          "key": "s:7663813142928952345",
+          "before": 34815,
+          "after": 190379,
+          "shift": -155564
+        },
+        {
+          "title": "烽火照归途",
+          "key": "s:7563616112122792984",
+          "before": 15895,
+          "after": 167387,
+          "shift": -151492
+        },
+        {
+          "title": "我在淄博有点忙",
+          "key": "s:7674450116941466648",
+          "before": 60563,
+          "after": 211461,
+          "shift": -150898
+        },
+        {
+          "title": "这一世，我要当摄政女王",
+          "key": "s:7554271048644971544",
+          "before": 20714,
+          "after": 171063,
+          "shift": -150349
+        },
+        {
+          "title": "夜色缠枝",
+          "key": "s:7568807412925205529",
+          "before": 20326,
+          "after": 169129,
+          "shift": -148803
+        },
+        {
+          "title": "爸妈去世后黄毛弟弟成了我的监护人",
+          "key": "s:7689303574886501401",
+          "before": 12919,
+          "after": 161438,
+          "shift": -148519
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 125,
+          "beforeScore": 92.73,
+          "afterScore": 72.1
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 96,
+          "beforeScore": 92.5,
+          "afterScore": 72.31
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358027,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    },
+    {
+      "name": "missing-heat_d7",
+      "note": "全库移除该趋势指标",
+      "overlap": {
+        "20": 20,
+        "50": 50,
+        "100": 98
+      },
+      "movedOver100": 81896,
+      "maxAbsShift": 12936,
+      "biggest": [
+        {
+          "title": "温知予",
+          "key": "s:7719358069368425534",
+          "before": 443242,
+          "after": 456178,
+          "shift": -12936
+        },
+        {
+          "title": "满堂闹剧",
+          "key": "s:7716061899934157886",
+          "before": 494015,
+          "after": 506704,
+          "shift": -12689
+        },
+        {
+          "title": "团宠福宝一指天降雨",
+          "key": "s:7719774509351324697",
+          "before": 460250,
+          "after": 472861,
+          "shift": -12611
+        },
+        {
+          "title": "武器觉醒：黑刃",
+          "key": "s:7717648014499662910",
+          "before": 420704,
+          "after": 433228,
+          "shift": -12524
+        },
+        {
+          "title": "抠门大爷嫁闺女",
+          "key": "s:7719838218186673214",
+          "before": 419911,
+          "after": 432378,
+          "shift": -12467
+        },
+        {
+          "title": "体校风云：吃饱了再上擂台",
+          "key": "s:7701983899664010265",
+          "before": 447081,
+          "after": 459427,
+          "shift": -12346
+        },
+        {
+          "title": "清寒向暖",
+          "key": "s:7718458762436021310",
+          "before": 450156,
+          "after": 462415,
+          "shift": -12259
+        },
+        {
+          "title": "予我一颗青柠",
+          "key": "s:7711736038124686361",
+          "before": 394482,
+          "after": 406697,
+          "shift": -12215
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 96,
+          "beforeScore": 92.73,
+          "afterScore": 92.74
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 108,
+          "beforeScore": 92.5,
+          "afterScore": 92.49
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358050,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    },
+    {
+      "name": "missing-fav_d7",
+      "note": "全库移除该趋势指标",
+      "overlap": {
+        "20": 17,
+        "50": 45,
+        "100": 87
+      },
+      "movedOver100": 209846,
+      "maxAbsShift": 50013,
+      "biggest": [
+        {
+          "title": "爹地骗我,我有四个病秧哥哥",
+          "key": "s:7717287471418985497",
+          "before": 72693,
+          "after": 122706,
+          "shift": -50013
+        },
+        {
+          "title": "异种纪元：初见",
+          "key": "s:7718457104402484286",
+          "before": 85752,
+          "after": 135456,
+          "shift": -49704
+        },
+        {
+          "title": "来自现实的60个惊悚故事",
+          "key": "s:7713228523489463358",
+          "before": 71540,
+          "after": 120800,
+          "shift": -49260
+        },
+        {
+          "title": "残瞬",
+          "key": "s:7718279321646812185",
+          "before": 58360,
+          "after": 107458,
+          "shift": -49098
+        },
+        {
+          "title": "旱祟",
+          "key": "s:7714300206338018366",
+          "before": 92225,
+          "after": 139338,
+          "shift": -47113
+        },
+        {
+          "title": "校花认领了白毛学妹",
+          "key": "s:7717497118180510744",
+          "before": 91672,
+          "after": 138709,
+          "shift": -47037
+        },
+        {
+          "title": "爹爹开门，窝闯祸回来啦",
+          "key": "s:7701907081925758014",
+          "before": 72703,
+          "after": 119131,
+          "shift": -46428
+        },
+        {
+          "title": "道士家族",
+          "key": "s:7718089174619786265",
+          "before": 103156,
+          "after": 149426,
+          "shift": -46270
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 75,
+          "beforeScore": 92.73,
+          "afterScore": 90.16
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 93,
+          "beforeScore": 92.5,
+          "afterScore": 89.9
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358018,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    },
+    {
+      "name": "missing-like_d7",
+      "note": "全库移除该趋势指标",
+      "overlap": {
+        "20": 19,
+        "50": 49,
+        "100": 96
+      },
+      "movedOver100": 166847,
+      "maxAbsShift": 28560,
+      "biggest": [
+        {
+          "title": "生命速递",
+          "key": "s:7718697642494020632",
+          "before": 122499,
+          "after": 151059,
+          "shift": -28560
+        },
+        {
+          "title": "婚礼当天全村都在等，等了整整五年",
+          "key": "s:7713821828233317400",
+          "before": 87339,
+          "after": 115120,
+          "shift": -27781
+        },
+        {
+          "title": "洪水围村，我用无人机搭起生命线",
+          "key": "s:7716524845227330585",
+          "before": 110430,
+          "after": 137811,
+          "shift": -27381
+        },
+        {
+          "title": "冲向云霄万里高",
+          "key": "s:7718245085648800792",
+          "before": 81674,
+          "after": 108652,
+          "shift": -26978
+        },
+        {
+          "title": "野草向阳，逆风生长",
+          "key": "s:7719129545403550744",
+          "before": 78006,
+          "after": 104021,
+          "shift": -26015
+        },
+        {
+          "title": "七零净身出户闯深山，猎得山货震全村",
+          "key": "s:7718244668344912958",
+          "before": 88810,
+          "after": 114493,
+          "shift": -25683
+        },
+        {
+          "title": "信则成真881号破局者",
+          "key": "s:7717922661535337534",
+          "before": 79136,
+          "after": 104805,
+          "shift": -25669
+        },
+        {
+          "title": "谢陛下赐婚，臣去选夫婿啦",
+          "key": "s:7715003440639773720",
+          "before": 78181,
+          "after": 103637,
+          "shift": -25456
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 82,
+          "beforeScore": 92.73,
+          "afterScore": 91.24
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 90,
+          "beforeScore": 92.5,
+          "afterScore": 91.01
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358026,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    },
+    {
+      "name": "weight-plus20-heat",
+      "note": "该权重相对+20%，其余等比例缩放以合计100%",
+      "overlap": {
+        "20": 19,
+        "50": 46,
+        "100": 96
+      },
+      "movedOver100": 629175,
+      "maxAbsShift": 23377,
+      "biggest": [
+        {
+          "title": "花一返百，打工人不再是牛马",
+          "key": "s:7708748950601206809",
+          "before": 99326,
+          "after": 122703,
+          "shift": -23377
+        },
+        {
+          "title": "穿越九零撩娇夫",
+          "key": "s:7405060276489309209",
+          "before": 106488,
+          "after": 129838,
+          "shift": -23350
+        },
+        {
+          "title": "她想当沈家女主人，我不答应",
+          "key": "s:7680481061070982169",
+          "before": 96313,
+          "after": 119609,
+          "shift": -23296
+        },
+        {
+          "title": "销冠皇后在线营业",
+          "key": "s:7554329573656120345",
+          "before": 108736,
+          "after": 131904,
+          "shift": -23168
+        },
+        {
+          "title": "刚上大学就和校花老婆同居了",
+          "key": "s:7682351919162985496",
+          "before": 118040,
+          "after": 141119,
+          "shift": -23079
+        },
+        {
+          "title": "顶替我的人生?你配吗!",
+          "key": "s:7551371516424752153",
+          "before": 117814,
+          "after": 140718,
+          "shift": -22904
+        },
+        {
+          "title": "带娃上班被停职，我踹开董事长大门",
+          "key": "s:7657832483253144600",
+          "before": 85710,
+          "after": 108602,
+          "shift": -22892
+        },
+        {
+          "title": "春节限定男友",
+          "key": "s:7559512813534710809",
+          "before": 119079,
+          "after": 141948,
+          "shift": -22869
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 86,
+          "beforeScore": 92.73,
+          "afterScore": 92.85
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 92,
+          "beforeScore": 92.5,
+          "afterScore": 92.64
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 360950,
+          "beforeScore": 43.65,
+          "afterScore": 43.33
+        }
+      ]
+    },
+    {
+      "name": "weight-plus20-favorites",
+      "note": "该权重相对+20%，其余等比例缩放以合计100%",
+      "overlap": {
+        "20": 20,
+        "50": 49,
+        "100": 98
+      },
+      "movedOver100": 614583,
+      "maxAbsShift": 23002,
+      "biggest": [
+        {
+          "title": "穿成废材",
+          "key": "s:7584026219964812313",
+          "before": 479871,
+          "after": 456869,
+          "shift": 23002
+        },
+        {
+          "title": "身陷沧屿，绝地逢生",
+          "key": "s:7717900431510211608",
+          "before": 349805,
+          "after": 371874,
+          "shift": -22069
+        },
+        {
+          "title": "要钱不要命",
+          "key": "s:7601027062563867673",
+          "before": 485971,
+          "after": 465404,
+          "shift": 20567
+        },
+        {
+          "title": "学霸的重生攻略",
+          "key": "s:7628623443478465560",
+          "before": 475484,
+          "after": 455024,
+          "shift": 20460
+        },
+        {
+          "title": "二选一别选我",
+          "key": "s:7598521553071901720",
+          "before": 418842,
+          "after": 398530,
+          "shift": 20312
+        },
+        {
+          "title": "此间情深",
+          "key": "g:7601484755548261400",
+          "before": 445467,
+          "after": 425593,
+          "shift": 19874
+        },
+        {
+          "title": "海难流落荒岛·海屿同行",
+          "key": "s:7718082699059022910",
+          "before": 368984,
+          "after": 388831,
+          "shift": -19847
+        },
+        {
+          "title": "农家媳妇能顶半边天",
+          "key": "s:7676430057832713240",
+          "before": 364772,
+          "after": 345065,
+          "shift": 19707
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 96,
+          "beforeScore": 92.73,
+          "afterScore": 92.81
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 108,
+          "beforeScore": 92.5,
+          "afterScore": 92.6
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 356584,
+          "beforeScore": 43.65,
+          "afterScore": 43.44
+        }
+      ]
+    },
+    {
+      "name": "weight-plus20-likes",
+      "note": "该权重相对+20%，其余等比例缩放以合计100%",
+      "overlap": {
+        "20": 20,
+        "50": 48,
+        "100": 98
+      },
+      "movedOver100": 614498,
+      "maxAbsShift": 24380,
+      "biggest": [
+        {
+          "title": "爱情镜片",
+          "key": "s:7602675317592820761",
+          "before": 462081,
+          "after": 437701,
+          "shift": 24380
+        },
+        {
+          "title": "这顿霸王餐，我不买了！",
+          "key": "s:7706035952266775577",
+          "before": 281962,
+          "after": 303150,
+          "shift": -21188
+        },
+        {
+          "title": "神豪克星",
+          "key": "s:7623709697010322456",
+          "before": 273652,
+          "after": 293812,
+          "shift": -20160
+        },
+        {
+          "title": "请不到的丧假",
+          "key": "s:7627066426372672537",
+          "before": 473344,
+          "after": 453715,
+          "shift": 19629
+        },
+        {
+          "title": "小杨放弃",
+          "key": "s:7586961438757882905",
+          "before": 453606,
+          "after": 434836,
+          "shift": 18770
+        },
+        {
+          "title": "再次相见时",
+          "key": "s:7713141467161562137",
+          "before": 259791,
+          "after": 278490,
+          "shift": -18699
+        },
+        {
+          "title": "明哥粥铺",
+          "key": "s:7601436823268625433",
+          "before": 542069,
+          "after": 523776,
+          "shift": 18293
+        },
+        {
+          "title": "君心窃听",
+          "key": "s:7589646626466057240",
+          "before": 501631,
+          "after": 483473,
+          "shift": 18158
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 94,
+          "beforeScore": 92.73,
+          "afterScore": 92.89
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 107,
+          "beforeScore": 92.5,
+          "afterScore": 92.66
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 357000,
+          "beforeScore": 43.65,
+          "afterScore": 43.42
+        }
+      ]
+    },
+    {
+      "name": "weight-plus20-rating",
+      "note": "该权重相对+20%，其余等比例缩放以合计100%",
+      "overlap": {
+        "20": 18,
+        "50": 45,
+        "100": 96
+      },
+      "movedOver100": 282149,
+      "maxAbsShift": 24694,
+      "biggest": [
+        {
+          "title": "大佬是只肥橘猫",
+          "key": "s:7691687806388685849",
+          "before": 118457,
+          "after": 93763,
+          "shift": 24694
+        },
+        {
+          "title": "诸宗并起，以武卫山河",
+          "key": "s:7669735050094578713",
+          "before": 240108,
+          "after": 215446,
+          "shift": 24662
+        },
+        {
+          "title": "星际快递奇妙冒险",
+          "key": "s:7671946104006511678",
+          "before": 111974,
+          "after": 88532,
+          "shift": 23442
+        },
+        {
+          "title": "离档逢春",
+          "key": "s:7708966238667410457",
+          "before": 118022,
+          "after": 94608,
+          "shift": 23414
+        },
+        {
+          "title": "一条挑水巷",
+          "key": "s:7667119390751460414",
+          "before": 226509,
+          "after": 205261,
+          "shift": 21248
+        },
+        {
+          "title": "遗泽录",
+          "key": "s:7721643535182613566",
+          "before": 153076,
+          "after": 132409,
+          "shift": 20667
+        },
+        {
+          "title": "龙门镖局大小姐不恋爱，只走镖赚钱",
+          "key": "s:7711211913023081497",
+          "before": 115504,
+          "after": 95398,
+          "shift": 20106
+        },
+        {
+          "title": "小爷无情",
+          "key": "s:7649981188680993817",
+          "before": 120314,
+          "after": 100326,
+          "shift": 19988
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 98,
+          "beforeScore": 92.73,
+          "afterScore": 92.6
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 121,
+          "beforeScore": 92.5,
+          "afterScore": 92.31
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 357954,
+          "beforeScore": 43.65,
+          "afterScore": 44.23
+        }
+      ]
+    },
+    {
+      "name": "weight-plus20-heat_d7",
+      "note": "该权重相对+20%，其余等比例缩放以合计100%",
+      "overlap": {
+        "20": 20,
+        "50": 49,
+        "100": 99
+      },
+      "movedOver100": 203060,
+      "maxAbsShift": 2592,
+      "biggest": [
+        {
+          "title": "潮声载善缘",
+          "key": "s:7719850591077289022",
+          "before": 385756,
+          "after": 383164,
+          "shift": 2592
+        },
+        {
+          "title": "十二生肖：榜一大哥轮流做",
+          "key": "s:7716144453752196121",
+          "before": 342756,
+          "after": 340213,
+          "shift": 2543
+        },
+        {
+          "title": "清寒向暖",
+          "key": "s:7718458762436021310",
+          "before": 450156,
+          "after": 447616,
+          "shift": 2540
+        },
+        {
+          "title": "桩上狮王不低头",
+          "key": "s:7669036158042524697",
+          "before": 523866,
+          "after": 521344,
+          "shift": 2522
+        },
+        {
+          "title": "予我一颗青柠",
+          "key": "s:7711736038124686361",
+          "before": 394482,
+          "after": 391975,
+          "shift": 2507
+        },
+        {
+          "title": "陆渊：白沙河立规",
+          "key": "s:7713021923533278232",
+          "before": 573659,
+          "after": 576137,
+          "shift": -2478
+        },
+        {
+          "title": "1983回京收账",
+          "key": "s:7719843527101795353",
+          "before": 395765,
+          "after": 393289,
+          "shift": 2476
+        },
+        {
+          "title": "体校风云：吃饱了再上擂台",
+          "key": "s:7701983899664010265",
+          "before": 447081,
+          "after": 444605,
+          "shift": 2476
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 94,
+          "beforeScore": 92.73,
+          "afterScore": 92.65
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 107,
+          "beforeScore": 92.5,
+          "afterScore": 92.41
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 357834,
+          "beforeScore": 43.65,
+          "afterScore": 43.67
+        }
+      ]
+    },
+    {
+      "name": "weight-plus20-fav_d7",
+      "note": "该权重相对+20%，其余等比例缩放以合计100%",
+      "overlap": {
+        "20": 20,
+        "50": 49,
+        "100": 99
+      },
+      "movedOver100": 281901,
+      "maxAbsShift": 8818,
+      "biggest": [
+        {
+          "title": "山河故宋",
+          "key": "s:7716490111101176894",
+          "before": 146412,
+          "after": 137594,
+          "shift": 8818
+        },
+        {
+          "title": "灰屿",
+          "key": "s:7719819146405366809",
+          "before": 150339,
+          "after": 141644,
+          "shift": 8695
+        },
+        {
+          "title": "宿体",
+          "key": "s:7718373940422265918",
+          "before": 111625,
+          "after": 102954,
+          "shift": 8671
+        },
+        {
+          "title": "星骸",
+          "key": "s:7695386312924204094",
+          "before": 135794,
+          "after": 127135,
+          "shift": 8659
+        },
+        {
+          "title": "道士家族",
+          "key": "s:7718089174619786265",
+          "before": 103156,
+          "after": 94623,
+          "shift": 8533
+        },
+        {
+          "title": "旱祟",
+          "key": "s:7714300206338018366",
+          "before": 92225,
+          "after": 83736,
+          "shift": 8489
+        },
+        {
+          "title": "校花认领了白毛学妹",
+          "key": "s:7717497118180510744",
+          "before": 91672,
+          "after": 83393,
+          "shift": 8279
+        },
+        {
+          "title": "异种纪元：初见",
+          "key": "s:7718457104402484286",
+          "before": 85752,
+          "after": 77481,
+          "shift": 8271
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 97,
+          "beforeScore": 92.73,
+          "afterScore": 92.65
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 112,
+          "beforeScore": 92.5,
+          "afterScore": 92.42
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 357973,
+          "beforeScore": 43.65,
+          "afterScore": 43.74
+        }
+      ]
+    },
+    {
+      "name": "weight-plus20-like_d7",
+      "note": "该权重相对+20%，其余等比例缩放以合计100%",
+      "overlap": {
+        "20": 20,
+        "50": 50,
+        "100": 100
+      },
+      "movedOver100": 272688,
+      "maxAbsShift": 5433,
+      "biggest": [
+        {
+          "title": "生命速递",
+          "key": "s:7718697642494020632",
+          "before": 122499,
+          "after": 117066,
+          "shift": 5433
+        },
+        {
+          "title": "洪水围村，我用无人机搭起生命线",
+          "key": "s:7716524845227330585",
+          "before": 110430,
+          "after": 105086,
+          "shift": 5344
+        },
+        {
+          "title": "从负债少年到古玩大佬",
+          "key": "s:7716857256452557849",
+          "before": 107095,
+          "after": 102251,
+          "shift": 4844
+        },
+        {
+          "title": "婚礼当天全村都在等，等了整整五年",
+          "key": "s:7713821828233317400",
+          "before": 87339,
+          "after": 82539,
+          "shift": 4800
+        },
+        {
+          "title": "不入侯府门，自有海棠春",
+          "key": "s:7719140594953505854",
+          "before": 113894,
+          "after": 109099,
+          "shift": 4795
+        },
+        {
+          "title": "岚川拾遗录",
+          "key": "s:7718469337270471704",
+          "before": 139824,
+          "after": 135068,
+          "shift": 4756
+        },
+        {
+          "title": "冲向云霄万里高",
+          "key": "s:7718245085648800792",
+          "before": 81674,
+          "after": 77056,
+          "shift": 4618
+        },
+        {
+          "title": "以爱相互，岁月作答",
+          "key": "s:7719036773732797465",
+          "before": 99940,
+          "after": 95327,
+          "shift": 4613
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 97,
+          "beforeScore": 92.73,
+          "afterScore": 92.69
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 111,
+          "beforeScore": 92.5,
+          "afterScore": 92.46
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358050,
+          "beforeScore": 43.65,
+          "afterScore": 43.7
+        }
+      ]
+    },
+    {
+      "name": "prior-100",
+      "note": "调整评分人数收缩强度：100",
+      "overlap": {
+        "20": 19,
+        "50": 47,
+        "100": 98
+      },
+      "movedOver100": 87465,
+      "maxAbsShift": 113107,
+      "biggest": [
+        {
+          "title": "诸宗并起，以武卫山河",
+          "key": "s:7669735050094578713",
+          "before": 240108,
+          "after": 127001,
+          "shift": 113107
+        },
+        {
+          "title": "天下第一手·穿越古代我拜九大棋圣为师",
+          "key": "s:7690549829398694974",
+          "before": 196892,
+          "after": 94771,
+          "shift": 102121
+        },
+        {
+          "title": "遗泽录",
+          "key": "s:7721643535182613566",
+          "before": 153076,
+          "after": 65562,
+          "shift": 87514
+        },
+        {
+          "title": "乌龙闹剧社",
+          "key": "s:7675740669184330777",
+          "before": 170752,
+          "after": 84059,
+          "shift": 86693
+        },
+        {
+          "title": "一条挑水巷",
+          "key": "s:7667119390751460414",
+          "before": 226509,
+          "after": 141531,
+          "shift": 84978
+        },
+        {
+          "title": "你瞅啥？好赛雷啊！",
+          "key": "s:7585128637523823640",
+          "before": 142321,
+          "after": 61626,
+          "shift": 80695
+        },
+        {
+          "title": "荒岛帝国",
+          "key": "s:7694457019419331609",
+          "before": 211933,
+          "after": 131888,
+          "shift": 80045
+        },
+        {
+          "title": "死遁后我成了冷面侯爷的白月光",
+          "key": "s:7575122998022114328",
+          "before": 155058,
+          "after": 75296,
+          "shift": 79762
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 97,
+          "beforeScore": 92.73,
+          "afterScore": 92.84
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 115,
+          "beforeScore": 92.5,
+          "afterScore": 92.59
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358029,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    },
+    {
+      "name": "prior-500",
+      "note": "调整评分人数收缩强度：500",
+      "overlap": {
+        "20": 20,
+        "50": 50,
+        "100": 100
+      },
+      "movedOver100": 0,
+      "maxAbsShift": 0,
+      "biggest": [
+        {
+          "title": "备用联系人（完）",
+          "key": "s:7697612795184958489",
+          "before": 1,
+          "after": 1,
+          "shift": 0
+        },
+        {
+          "title": "深情诱引",
+          "key": "g:7545054517478313022",
+          "before": 2,
+          "after": 2,
+          "shift": 0
+        },
+        {
+          "title": "nova：新星",
+          "key": "g:7706100546880424984",
+          "before": 3,
+          "after": 3,
+          "shift": 0
+        },
+        {
+          "title": "十八岁太奶奶驾到，重整家族荣耀",
+          "key": "g:7532136688617786430",
+          "before": 4,
+          "after": 4,
+          "shift": 0
+        },
+        {
+          "title": "少夫人来自东北",
+          "key": "g:7612205792048974873",
+          "before": 5,
+          "after": 5,
+          "shift": 0
+        },
+        {
+          "title": "公路求生榜一",
+          "key": "g:7693428323606613016",
+          "before": 6,
+          "after": 6,
+          "shift": 0
+        },
+        {
+          "title": "持械入宋",
+          "key": "g:7676739369444576281",
+          "before": 7,
+          "after": 7,
+          "shift": 0
+        },
+        {
+          "title": "好一个乖乖女",
+          "key": "s:7460844307990187033",
+          "before": 8,
+          "after": 8,
+          "shift": 0
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 95,
+          "beforeScore": 92.73,
+          "afterScore": 92.73
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 107,
+          "beforeScore": 92.5,
+          "afterScore": 92.5
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358029,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    },
+    {
+      "name": "prior-2000",
+      "note": "调整评分人数收缩强度：2000",
+      "overlap": {
+        "20": 16,
+        "50": 43,
+        "100": 95
+      },
+      "movedOver100": 133477,
+      "maxAbsShift": 83249,
+      "biggest": [
+        {
+          "title": "诸宗并起，以武卫山河",
+          "key": "s:7669735050094578713",
+          "before": 240108,
+          "after": 323357,
+          "shift": -83249
+        },
+        {
+          "title": "大佬是只肥橘猫",
+          "key": "s:7691687806388685849",
+          "before": 118457,
+          "after": 199509,
+          "shift": -81052
+        },
+        {
+          "title": "星际快递奇妙冒险",
+          "key": "s:7671946104006511678",
+          "before": 111974,
+          "after": 191788,
+          "shift": -79814
+        },
+        {
+          "title": "离档逢春",
+          "key": "s:7708966238667410457",
+          "before": 118022,
+          "after": 197102,
+          "shift": -79080
+        },
+        {
+          "title": "邪道仙尊，我率领邪修平推修仙界",
+          "key": "s:7681654623861492760",
+          "before": 61888,
+          "after": 138253,
+          "shift": -76365
+        },
+        {
+          "title": "修为尽失后，我的徒弟都成了大佬",
+          "key": "g:7620638928441183294",
+          "before": 63002,
+          "after": 135449,
+          "shift": -72447
+        },
+        {
+          "title": "遗泽录",
+          "key": "s:7721643535182613566",
+          "before": 153076,
+          "after": 223016,
+          "shift": -69940
+        },
+        {
+          "title": "一条挑水巷",
+          "key": "s:7667119390751460414",
+          "before": 226509,
+          "after": 296105,
+          "shift": -69596
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 89,
+          "beforeScore": 92.73,
+          "afterScore": 92.35
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 103,
+          "beforeScore": 92.5,
+          "afterScore": 92.16
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358028,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    },
+    {
+      "name": "prior-10000",
+      "note": "调整评分人数收缩强度：10000",
+      "overlap": {
+        "20": 14,
+        "50": 35,
+        "100": 79
+      },
+      "movedOver100": 163913,
+      "maxAbsShift": 126283,
+      "biggest": [
+        {
+          "title": "我在淄博有点忙",
+          "key": "s:7674450116941466648",
+          "before": 60563,
+          "after": 186846,
+          "shift": -126283
+        },
+        {
+          "title": "修为尽失后，我的徒弟都成了大佬",
+          "key": "g:7620638928441183294",
+          "before": 63002,
+          "after": 188158,
+          "shift": -125156
+        },
+        {
+          "title": "大佬是只肥橘猫",
+          "key": "s:7691687806388685849",
+          "before": 118457,
+          "after": 242901,
+          "shift": -124444
+        },
+        {
+          "title": "邪道仙尊，我率领邪修平推修仙界",
+          "key": "s:7681654623861492760",
+          "before": 61888,
+          "after": 185420,
+          "shift": -123532
+        },
+        {
+          "title": "星际快递奇妙冒险",
+          "key": "s:7671946104006511678",
+          "before": 111974,
+          "after": 231999,
+          "shift": -120025
+        },
+        {
+          "title": "诸宗并起，以武卫山河",
+          "key": "s:7669735050094578713",
+          "before": 240108,
+          "after": 359663,
+          "shift": -119555
+        },
+        {
+          "title": "离档逢春",
+          "key": "s:7708966238667410457",
+          "before": 118022,
+          "after": 236173,
+          "shift": -118151
+        },
+        {
+          "title": "开启系统契约魔君，怕死小妹逆天改命！",
+          "key": "s:7674214351099661336",
+          "before": 44760,
+          "after": 162572,
+          "shift": -117812
+        }
+      ],
+      "watched": [
+        {
+          "title": "我合成了全世界",
+          "before": 95,
+          "after": 88,
+          "beforeScore": 92.73,
+          "afterScore": 90.52
+        },
+        {
+          "title": "全球终考",
+          "before": 107,
+          "after": 87,
+          "beforeScore": 92.5,
+          "afterScore": 90.53
+        },
+        {
+          "title": "我合成了全世界",
+          "before": 358029,
+          "after": 358027,
+          "beforeScore": 43.65,
+          "afterScore": 43.65
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "productionChanged": false,
+    "usesPastOnlyForFeatures": true,
+    "futureTargetNotRating": true,
+    "preferenceLabels": false
+  }
+}

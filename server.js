@@ -98,6 +98,11 @@ async function main() {
     log
   });
 
+  if (config.once !== 'deltas') {
+    const backfilled = await crawler.backfillDeltas();
+    if (backfilled) log(`已回填严格七日增量与推荐分（${backfilled.day}，${backfilled.series} 部）`);
+  }
+
   if (config.once) {
     const job = config.once;
     log(`单次任务：${job}`);
@@ -123,9 +128,6 @@ async function main() {
     store.close();
     return;
   }
-
-  const backfilled = await crawler.backfillLikeDeltas();
-  if (backfilled) log(`已回填点赞增量（${backfilled.day}，${backfilled.series} 部）`);
 
   const api = new Api({ store, crawler, scheduler, http, config, proxyStatus: () => proxies.publicStatus() });
   const adminAuth = new AdminAuth({

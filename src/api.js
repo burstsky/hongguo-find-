@@ -6,6 +6,7 @@ const { bjDay, dayAdd, dayDiff, onlineDays, splitTags, BJ_OFFSET_MS, DAY_MS } = 
 
 const TYPE_NAMES = { comic: '漫剧', real: '真人短剧', ai: 'AI短剧' };
 const SORTS = {
+  rec: 'g.rec_score DESC NULLS LAST, g.heat DESC NULLS LAST',
   heat: 'g.heat DESC NULLS LAST',
   heat_d1: 'g.heat_d1 DESC NULLS LAST',
   heat_d7: 'g.heat_d7 DESC NULLS LAST',
@@ -337,7 +338,7 @@ class Api {
     else if (params.status === 'ongoing') where.push('g.finished = 0');
     if (params.sort === 'rating') where.push('g.rating_count >= 100');
 
-    const sortKey = SORTS[params.sort] ? params.sort : 'heat';
+    const sortKey = SORTS[params.sort] ? params.sort : 'rec';
     const size = Math.min(50, Math.max(5, Number(params.size) || 20));
     const page = Math.min(500, Math.max(1, Number(params.page) || 1));
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
@@ -364,7 +365,11 @@ class Api {
     }
     const nowMs = Date.now();
     const items = rows.map(g => this.groupView(g, members.get(g.gkey) || [], nowMs));
-    return { total, page, size, pages: Math.ceil(total / size), sort: sortKey, items, deltaDay: store.getMeta('deltas:day', null) };
+    return {
+      total, page, size, pages: Math.ceil(total / size), sort: sortKey, items,
+      deltaDay: store.getMeta('deltas:day', null), recommendation: store.getMeta('rec:calibration', null),
+      recommendationVersion: store.getMeta('rec:version', null)
+    };
   }
 
   officialUrl(id) {
@@ -437,6 +442,13 @@ class Api {
       heatD7: g.heat_d7,
       favD7: g.fav_d7,
       likeD7: g.like_d7,
+      recScore: g.rec_score ?? null,
+      recUpdatedAt: g.rec_at ?? null,
+      recSubscores: g.rec_score == null ? null : {
+        heat: g.s_heat, favorites: g.s_fav, likes: g.s_like, rating: g.s_rating,
+        heatD7: g.s_heat_d7, favD7: g.s_fav_d7, likeD7: g.s_like_d7
+      },
+      recDiagnostics: this.store.recommendationDetails(g),
       seasons
     };
   }

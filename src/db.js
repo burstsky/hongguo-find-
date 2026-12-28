@@ -17,7 +17,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { parseTitle, baseKey, groupTitle, byRelease } = require('./season');
-const { sqlValue, joinTags, splitTags, idTimeSec } = require('./util');
+const { sqlValue, joinTags, splitTags, idTimeSec, bjDay, median: medianValue } = require('./util');
+const { DELTA_VERSION, aggregateSevenDayTrends, isReleasedSeason } = require('./trends');
+const { SCORE_VERSION, buildRecommendationContext, computeRecommendationScore } = require('./recommend');
 
 /** 失败重试：最多 10 次；第 n 次等待 30 秒 × 2^(n-1)，±20% 抖动，最长 6 小时 */
 const MAX_ATTEMPTS = 10;
@@ -69,6 +71,7 @@ CREATE TABLE IF NOT EXISTS series (
   heat_d7 INTEGER,
   fav_d7 INTEGER,
   like_d7 INTEGER,
+  heat_r7 REAL,
   delta_day TEXT,
   offline INTEGER NOT NULL DEFAULT 0,
   upcoming INTEGER NOT NULL DEFAULT 0,
@@ -114,6 +117,20 @@ CREATE TABLE IF NOT EXISTS groups (
   heat_d7 INTEGER,
   fav_d7 INTEGER,
   like_d7 INTEGER,
+  heat_r7 REAL,
+  heat_d7_count INTEGER NOT NULL DEFAULT 0,
+  fav_d7_count INTEGER NOT NULL DEFAULT 0,
+  like_d7_count INTEGER NOT NULL DEFAULT 0,
+  trend_seasons INTEGER NOT NULL DEFAULT 0,
+  s_heat REAL,
+  s_heat_d7 REAL,
+  s_fav REAL,
+  s_fav_d7 REAL,
+  s_like REAL,
+  s_like_d7 REAL,
+  s_rating REAL,
+  rec_score REAL,
+  rec_at INTEGER,
   updated_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_groups_heat ON groups(heat);
@@ -211,15 +228,24 @@ class Store {
     this.migrate();
     this.cache = new Map();
     this.txDepth = 0;
+    this.recommendationContext = null;
     this.ensureTagCounts();
+    this.clearLegacySevenDayDeltas();
     this.migrateGroupMetrics();
+    this.recomputeRecommendationScores();
   }
 
   /** 旧版本数据库补列（新增字段时保持兼容） */
   migrate() {
     const want = {
-      series: { upcoming: 'INTEGER NOT NULL DEFAULT 0', cover: 'TEXT', like_d1: 'INTEGER', like_d7: 'INTEGER', reviews: 'TEXT', reviews_total: 'INTEGER' },
-      groups: { upcoming: 'INTEGER NOT NULL DEFAULT 0', like_d1: 'INTEGER', like_d7: 'INTEGER' },
+      series: { upcoming: 'INTEGER NOT NULL DEFAULT 0', cover: 'TEXT', like_d1: 'INTEGER', like_d7: 'INTEGER', heat_r7: 'REAL', reviews: 'TEXT', reviews_total: 'INTEGER' },
+      groups: {
+        upcoming: 'INTEGER NOT NULL DEFAULT 0', like_d1: 'INTEGER', like_d7: 'INTEGER', heat_r7: 'REAL',
+        heat_d7_count: 'INTEGER NOT NULL DEFAULT 0', fav_d7_count: 'INTEGER NOT NULL DEFAULT 0',
+        like_d7_count: 'INTEGER NOT NULL DEFAULT 0', trend_seasons: 'INTEGER NOT NULL DEFAULT 0',
+        s_heat: 'REAL', s_heat_d7: 'REAL', s_fav: 'REAL', s_fav_d7: 'REAL',
+        s_like: 'REAL', s_like_d7: 'REAL', s_rating: 'REAL', rec_score: 'REAL', rec_at: 'INTEGER'
+      },
       detail_queue: { seq: 'INTEGER NOT NULL DEFAULT 0', last_error: 'TEXT' }
     };
     for (const [table, cols] of Object.entries(want)) {
@@ -237,6 +263,7 @@ class Store {
       CREATE INDEX IF NOT EXISTS idx_queue_order ON detail_queue(priority DESC, seq ASC);
       CREATE INDEX IF NOT EXISTS idx_groups_ld1 ON groups(like_d1);
       CREATE INDEX IF NOT EXISTS idx_groups_ld7 ON groups(like_d7);
+      CREATE INDEX IF NOT EXISTS idx_groups_rec ON groups(rec_score);
     `);
   }
 
@@ -308,7 +335,7 @@ class Store {
 
   /** 一次性按当前口径回填已有分组指标（老数据曾使用各季求和/最高单季） */
   migrateGroupMetrics() {
-    const versionKey = 'groups:metrics:median-v1';
+    const versionKey = 'groups:metrics:median-v2-rated-samples';
     if (this.getMeta(versionKey, false)) return 0;
     const keys = this.prep("SELECT gkey FROM groups WHERE gkey LIKE 'g:%'").all().map(row => row.gkey);
     this.tx(() => {
@@ -635,7 +662,7 @@ class Store {
   }
 
   /** 重新计算一个合并行（g:系列编号 或 s:单剧编号） */
-  recomputeGroup(key, now = Date.now()) {
+  recomputeGroup(key, now = Date.now(), deltaDay = bjDay(now)) {
     if (!key) return null;
     const previous = this.prep('SELECT tags FROM groups WHERE gkey = @gkey').get({ gkey: key });
     const isGroup = key.startsWith('g:');
@@ -653,7 +680,7 @@ class Store {
     const nowSec = Math.floor(now / 1000);
     const online = members.filter(m => !m.offline);
     const pool = online.length ? online : members;
-    const released = online.filter(m => !(m.first_visible && m.first_visible > nowSec) && (m.episodes || 0) > 0);
+    const released = online.filter(m => isReleasedSeason(m, now));
     const ordered = [...pool].sort(byRelease);
     const latest = ordered[ordered.length - 1];
     const hottest = pool.reduce((a, b) => ((b.heat || 0) > (a.heat || 0) ? b : a), pool[0]);
@@ -670,26 +697,16 @@ class Store {
       .map(member => member[field])
       .filter(value => value != null && Number.isFinite(Number(value)))
       .map(Number);
-    const sum = field => {
-      let total = null;
-      for (const value of numeric(field)) total = (total || 0) + value;
-      return total;
-    };
-    const median = field => {
-      const values = numeric(field).sort((a, b) => a - b);
-      if (!values.length) return null;
-      const middle = Math.floor(values.length / 2);
-      return values.length % 2 ? values[middle] : Math.round((values[middle - 1] + values[middle]) / 2);
-    };
+    const median = field => medianValue(numeric(field), true);
     let ratingWeighted = 0;
     let ratingWeight = 0;
     for (const m of pool) {
-      if (m.rating && m.rating_count) {
+      if (m.rating > 0 && m.rating <= 10 && m.rating_count > 0) {
         ratingWeighted += m.rating * m.rating_count;
         ratingWeight += m.rating_count;
       }
     }
-    const rating = ratingWeight ? Math.round((ratingWeighted / ratingWeight) * 10) / 10 : latest.rating ?? null;
+    const rating = ratingWeight ? ratingWeighted / ratingWeight : latest.rating ?? null;
 
     const visibles = pool.map(m => m.first_visible).filter(Boolean);
     const estimate = !visibles.length;
@@ -711,11 +728,11 @@ class Store {
       seasons_official: isGroup ? official : null,
       total_episodes: released.reduce((acc, m) => acc + (m.episodes || 0), 0),
       latest_episodes: latest.episodes ?? null,
-      heat: median('heat') || null,
+      heat: median('heat'),
       favorites: median('favorites'),
       likes: median('likes'),
       rating,
-      rating_count: sum('rating_count'),
+      rating_count: ratingWeight || null,
       first_visible: times.length ? Math.min(...times) : null,
       latest_visible: times.length ? Math.max(...times) : null,
       visible_est: estimate ? 1 : 0,
@@ -725,20 +742,21 @@ class Store {
       heat_d1: median('heat_d1'),
       fav_d1: median('fav_d1'),
       like_d1: median('like_d1'),
-      heat_d7: median('heat_d7'),
-      fav_d7: median('fav_d7'),
-      like_d7: median('like_d7'),
+      ...aggregateSevenDayTrends(members, now, deltaDay),
       now
     };
+    const recommendation = this.recommendationContext ? computeRecommendationScore(row, this.recommendationContext) : null;
     this.tx(() => {
       this.adjustTagCounts(splitTags(previous?.tags), splitTags(tags));
       this.prep(`
         INSERT INTO groups (gkey, title, names, lead_id, latest_id, type, tags, intro, novel, seasons_found, seasons_released,
           seasons_official, total_episodes, latest_episodes, heat, favorites, likes, rating, rating_count, first_visible,
-          latest_visible, visible_est, finished, offline, upcoming, heat_d1, fav_d1, like_d1, heat_d7, fav_d7, like_d7, updated_at)
+          latest_visible, visible_est, finished, offline, upcoming, heat_d1, fav_d1, like_d1, heat_d7, fav_d7, like_d7,
+          heat_r7, heat_d7_count, fav_d7_count, like_d7_count, trend_seasons, updated_at)
         VALUES (@gkey, @title, @names, @lead_id, @latest_id, @type, @tags, @intro, @novel, @seasons_found, @seasons_released,
           @seasons_official, @total_episodes, @latest_episodes, @heat, @favorites, @likes, @rating, @rating_count, @first_visible,
-          @latest_visible, @visible_est, @finished, @offline, @upcoming, @heat_d1, @fav_d1, @like_d1, @heat_d7, @fav_d7, @like_d7, @now)
+          @latest_visible, @visible_est, @finished, @offline, @upcoming, @heat_d1, @fav_d1, @like_d1, @heat_d7, @fav_d7, @like_d7,
+          @heat_r7, @heat_d7_count, @fav_d7_count, @like_d7_count, @trend_seasons, @now)
         ON CONFLICT(gkey) DO UPDATE SET
           title = excluded.title, names = excluded.names, lead_id = excluded.lead_id, latest_id = excluded.latest_id,
           type = excluded.type, tags = excluded.tags, intro = excluded.intro, novel = excluded.novel,
@@ -750,22 +768,87 @@ class Store {
           visible_est = excluded.visible_est, finished = excluded.finished, offline = excluded.offline, upcoming = excluded.upcoming,
           heat_d1 = excluded.heat_d1, fav_d1 = excluded.fav_d1, like_d1 = excluded.like_d1,
           heat_d7 = excluded.heat_d7, fav_d7 = excluded.fav_d7, like_d7 = excluded.like_d7,
+          heat_r7 = excluded.heat_r7, heat_d7_count = excluded.heat_d7_count, fav_d7_count = excluded.fav_d7_count,
+          like_d7_count = excluded.like_d7_count, trend_seasons = excluded.trend_seasons,
           updated_at = excluded.updated_at
       `).run(row);
+      if (recommendation) this.saveRecommendationScore(recommendation, now);
     });
+    if (this.recommendationContext && !this.recommendationContext.activeCount && !row.offline && !row.upcoming) {
+      this.recomputeRecommendationScores(now);
+    }
     return row;
   }
 
   /** 重新计算若干剧所在的合并行 */
-  recomputeGroupsForIds(ids, now = Date.now()) {
+  recomputeGroupsForIds(ids, now = Date.now(), deltaDay = bjDay(now)) {
     const keys = new Set();
     const lookup = this.prep('SELECT id, group_id FROM series WHERE id = @id');
     for (const id of ids) {
       const row = lookup.get({ id: String(id) });
       if (row) keys.add(this.groupKeyOf(row));
     }
-    for (const key of keys) this.recomputeGroup(key, now);
+    for (const key of keys) this.recomputeGroup(key, now, deltaDay);
     return keys.size;
+  }
+
+  /** 旧版一到十天的差值不能继续作为七日观察；原始 stats 保留以便重算。 */
+  clearLegacySevenDayDeltas() {
+    if (this.getMeta('deltas:version') === DELTA_VERSION) return;
+    const counts = new Map();
+    const now = Date.now();
+    for (const member of this.prep(
+      "SELECT id, group_id, offline, upcoming, episodes, first_visible FROM series WHERE name <> ''"
+    ).all()) {
+      if (!isReleasedSeason(member, now)) continue;
+      const key = this.groupKeyOf(member);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    this.tx(() => {
+      this.db.exec(`
+        UPDATE series SET heat_d7 = NULL, fav_d7 = NULL, like_d7 = NULL, heat_r7 = NULL
+        WHERE heat_d7 IS NOT NULL OR fav_d7 IS NOT NULL OR like_d7 IS NOT NULL OR heat_r7 IS NOT NULL;
+      `);
+      const update = this.prep(`UPDATE groups SET heat_d7 = NULL, fav_d7 = NULL, like_d7 = NULL, heat_r7 = NULL,
+        heat_d7_count = 0, fav_d7_count = 0, like_d7_count = 0, trend_seasons = @seasons WHERE gkey = @gkey`);
+      for (const { gkey } of this.prep('SELECT gkey FROM groups').all()) update.run({ gkey, seasons: counts.get(gkey) || 0 });
+    });
+  }
+
+  saveRecommendationScore(score, now) {
+    this.prep(`
+      UPDATE groups SET s_heat = @s_heat, s_heat_d7 = @s_heat_d7, s_fav = @s_fav, s_fav_d7 = @s_fav_d7,
+        s_like = @s_like, s_like_d7 = @s_like_d7, s_rating = @s_rating, rec_score = @rec_score, rec_at = @now
+      WHERE gkey = @gkey
+    `).run({ ...score, now });
+  }
+
+  /** 同一校准上下文用于批量与单行更新，避免当前指标配上旧评分。 */
+  recomputeRecommendationScores(now = Date.now(), deltaDay = this.getMeta('deltas:day', null)) {
+    const rows = this.prep(`
+      SELECT gkey, heat, favorites, likes, rating, rating_count, heat_d7, fav_d7, like_d7, heat_r7,
+        heat_d7_count, fav_d7_count, like_d7_count, trend_seasons, offline, upcoming
+      FROM groups
+    `).all();
+    const context = buildRecommendationContext(rows);
+    this.tx(() => {
+      for (const row of rows) this.saveRecommendationScore(computeRecommendationScore(row, context), now);
+      this.setMeta('rec:version', SCORE_VERSION);
+      this.setMeta('rec:calibration', {
+        at: now, deltaDay, weights: context.weights, priorCount: context.priorCount,
+        headBaseWeight: context.headBaseWeight, headPercentile: context.headPercentile,
+        activeCount: context.activeCount, ratingCount: context.ratings.count,
+        metricCounts: Object.fromEntries(Object.entries(context.metrics).map(([field, ranker]) => [field, ranker.count])),
+        trendSamples: context.trendSamples, trendScales: context.scales
+      });
+    });
+    this.recommendationContext = context;
+    return rows.length;
+  }
+
+  recommendationDetails(row) {
+    if (row.rec_score == null) return null;
+    return computeRecommendationScore(row, this.recommendationContext).rec_details;
   }
 
   // ---------------- 榜单 ----------------

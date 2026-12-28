@@ -25,7 +25,7 @@
     state = Object.fromEntries(KEYS.map(k => [k, p.get(k) || '']));
     state.genres = [...new Set(p.getAll('genre').map(tag => tag.trim()).filter(Boolean))];
     state.tags = [...new Set(p.getAll('tag').map(tag => tag.trim()).filter(Boolean))];
-    if (!state.sort) state.sort = 'heat';
+    if (!state.sort) state.sort = 'rec';
     subGenreQuery = '';
     $('q').value = state.q;
     $('sort').value = state.sort;
@@ -111,11 +111,12 @@
     }
     if (item.onlineDays) parts.push(`<span>${item.multi ? '最新季' : ''}上线 ${item.visibleEst ? '约 ' : ''}${int(item.onlineDays)} 天</span>`);
     const badges = [
+      item.recScore != null && state.sort === 'rec' ? `<span class="badge">推荐 ${Number(item.recScore).toFixed(1)}</span>` : '',
       item.multi ? `<span class="badge dark">共${item.seasonsOfficial || item.seasonsFound}季</span>` : '',
       item.upcoming ? '<span class="badge warn">待上线</span>' : item.finished === 0 ? '<span class="badge warn">连载中</span>' : '',
       item.offline ? '<span class="badge gray">已下架</span>' : ''
     ].join('');
-    const useD7 = /_d7$/.test(state.sort);
+    const useD7 = state.sort === 'rec' || /_d7$/.test(state.sort);
     const hd = useD7 ? item.heatD7 : item.heatD1;
     const fd = useD7 ? item.favD7 : item.favD1;
     const ld = useD7 ? item.likeD7 : item.likeD1;
@@ -133,11 +134,22 @@
             <div class="metric"><div class="k">点赞${item.multi ? '（各季中位数）' : ''}</div><div class="v">${wan(item.likes)}</div><span class="d">${dl} </span>${delta(ld)}</div>
             <div class="metric"><div class="k">评分</div><div class="v">${item.rating ? Number(item.rating).toFixed(1) : '—'}</div><span class="d">${item.ratingCount ? `${int(item.ratingCount)} 人评分` : '暂无人评'}</span></div>
           </div>
+          ${recommendationEvidence(item)}
           ${item.intro ? `<div class="intro">“${esc(item.intro)}”</div>` : ''}
           ${item.novel ? `<div class="novel">原著《${esc(item.novel)}》</div>` : ''}
           <div class="tags">${item.tags.map(t => `<a class="tag" href="/scan?tag=${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>
         </div>
       </article>`;
+  }
+
+  function recommendationEvidence(item) {
+    const evidence = item.recDiagnostics;
+    if (state.sort !== 'rec' || !evidence) return '';
+    const rating = evidence.rating.known ? '评分已观测' : '暂无评分依据';
+    const labels = { heat: '热度', favorites: '收藏', likes: '点赞' };
+    const coverage = Object.entries(evidence.trends).map(([key, trend]) =>
+      `${labels[key]} ${trend.known ? `${trend.observedSeasons}/${trend.totalSeasons}季${trend.calibrated ? '' : '（待校准）'}` : '未观测'}`).join(' · ');
+    return `<div class="result-meta">${rating} · 七日覆盖：${coverage}</div>`;
   }
 
   function renderPager(data) {
@@ -162,7 +174,8 @@
     $('list').innerHTML = '<div class="loading">加载中…</div>';
     try {
       const data = await api(`/api/scan?${query()}`);
-      $('result-meta').textContent = `共 ${int(data.total)} 部（多季已合并）`;
+      const cutoff = state.sort === 'rec' && data.recommendation?.deltaDay ? ` · 七日数据截至 ${data.recommendation.deltaDay}` : '';
+      $('result-meta').textContent = `共 ${int(data.total)} 部（多季已合并）${cutoff}`;
       $('list').innerHTML = data.items.length
         ? data.items.map(card).join('')
         : '<div class="empty">没有找到符合条件的剧。<br>本地库还在补全中的话，可稍后再试，或到“数据状态”页查看进度。</div>';
