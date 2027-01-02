@@ -44,6 +44,8 @@ const DEFAULTS = {
   rankIntervalMinutes: 60,      // 榜单抓取间隔（同一榜日会覆盖为最新）
   categoryIntervalMinutes: 60,  // 分类列表抓取间隔
   sitemapIntervalMinutes: 60,   // 站点地图同步间隔
+  detailIntervalMinutes: 1,     // 扫描到期详情和当日缺失指标的间隔（分钟）
+  detailQueueBatch: 100,        // 每类扫描每轮最多主动入队数；实际请求由 DetailWorker 限速控制
   categoryMaxPages: 34,         // 官网分类每个筛选最多 800 部（34 页）
   detailWorkers: 360,           // 详情页并发名额（只是排队名额，真实速度由自适应限速决定）
   jobConcurrency: 6,            // 定时任务（榜单/分类/站点地图）同时抓几页
@@ -114,6 +116,8 @@ function loadConfig(argv = process.argv.slice(2)) {
   config.rankIntervalMinutes = clamp(config.rankIntervalMinutes, 1, 7 * 24 * 60);
   config.categoryIntervalMinutes = clamp(config.categoryIntervalMinutes, 1, 7 * 24 * 60);
   config.sitemapIntervalMinutes = clamp(config.sitemapIntervalMinutes, 1, 7 * 24 * 60);
+  config.detailIntervalMinutes = clamp(config.detailIntervalMinutes, 1, 7 * 24 * 60);
+  config.detailQueueBatch = Math.floor(clamp(config.detailQueueBatch, 1, 100000));
   config.poolChallengePauseThreshold = clamp(config.poolChallengePauseThreshold, 1, 1000);
   config.poolChallengeWindowMs = clamp(config.poolChallengeWindowMs, 10000, 3600000);
   return config;

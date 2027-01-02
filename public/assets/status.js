@@ -4,8 +4,8 @@
   const { esc, int, api, renderHeader } = HG;
   renderHeader('status');
   const panels = document.getElementById('panels');
-  const PRIORITY = { 100: '用户打开', 95: '用户打开（同系列）', 92: '热播榜', 91: '补季候选', 90: '其它榜单', 75: '相关作品', 60: '分类列表', 50: '新剧（站点地图）', 20: '资料更新', 15: '补封面及下架复核', 10: '老剧补库' };
-  const JOBS = { rank: '抓取榜单', category: '抓取分类列表', sitemap: '同步站点地图', deltas: '计算日增' };
+  const PRIORITY = { 100: '用户打开', 95: '用户打开（同系列）', 92: '热播榜', 91: '补季候选', 90: '其它榜单', 96: '补齐当日指标', 75: '相关作品', 60: '分类列表', 50: '新剧（站点地图）', 25: '资料主动刷新', 20: '资料更新', 15: '补封面及下架复核', 10: '老剧补库' };
+  const JOBS = { rank: '抓取榜单', category: '抓取分类列表', sitemap: '同步站点地图', 'detail-refresh': '扫描详情刷新', deltas: '计算日增' };
   const KINDS = { server: '5xx', throttle: '限流', challenge: '验证页', denied: '拒绝访问', invalid: '响应异常', timeout: '超时', network: '网络' };
 
   const line = (k, v) => `<div class="stat-line"><span>${esc(k)}</span><span class="num">${v}</span></div>`;
@@ -83,7 +83,7 @@
         ${sched.current ? line('正在运行', `${esc(sched.current.name)} · ${esc(sched.current.progress || '')}`) : line('正在运行', '无')}
         ${sched.queued.length ? line('排队中', sched.queued.map(q => esc(q.name)).join('、')) : ''}
         ${lastRuns}
-        ${line('计划', `榜单每 ${s.config.rankIntervalMinutes} 分钟；分类每 ${s.config.categoryIntervalMinutes} 分钟；站点地图每 ${s.config.sitemapIntervalMinutes} 分钟`)}
+        ${line('计划', `榜单每 ${s.config.rankIntervalMinutes} 分钟；分类每 ${s.config.categoryIntervalMinutes} 分钟；站点地图每 ${s.config.sitemapIntervalMinutes} 分钟；详情扫描每 ${s.config.detailIntervalMinutes} 分钟（每轮每类最多入队 ${s.config.detailQueueBatch} 部）`)}
         ${line('老剧补库', s.config.backfillEnabled ? '开启' : '关闭')}
         <div class="jobs-actions">
           ${Object.entries(JOBS).map(([job, name]) => `<button class="btn" data-job="${job}" ${sched.enabled ? '' : 'disabled'}>立即${esc(name)}</button>`).join('')}

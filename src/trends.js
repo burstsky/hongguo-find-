@@ -2,7 +2,8 @@
 const { optionalNumber, median, bjDay } = require('./util');
 
 const TREND_DAYS = 7;
-const DELTA_VERSION = 'v2-exact-seven-days';
+// v3：详情补抓写入当日端点后也重算增量，部署时用新版本号回填旧缓存。
+const DELTA_VERSION = 'v3-detail-recompute';
 const METRICS = [['heat', 'heat_d7'], ['favorites', 'fav_d7'], ['likes', 'like_d7']];
 
 /** 调用方只传入同一季、相隔整七天的两个快照。 */

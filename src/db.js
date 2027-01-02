@@ -18,7 +18,8 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { parseTitle, baseKey, groupTitle, byRelease } = require('./season');
 const { sqlValue, joinTags, splitTags, idTimeSec, bjDay, median: medianValue } = require('./util');
-const { DELTA_VERSION, aggregateSevenDayTrends, isReleasedSeason } = require('./trends');
+const { DELTA_VERSION, TREND_DAYS, aggregateSevenDayTrends, isReleasedSeason, computeSevenDayTrend } = require('./trends');
+const { dayAdd } = require('./util');
 const { SCORE_VERSION, buildRecommendationContext, computeRecommendationScore } = require('./recommend');
 
 /** 失败重试：最多 10 次；第 n 次等待 30 秒 × 2^(n-1)，±20% 抖动，最长 6 小时 */
@@ -76,6 +77,8 @@ CREATE TABLE IF NOT EXISTS series (
   offline INTEGER NOT NULL DEFAULT 0,
   upcoming INTEGER NOT NULL DEFAULT 0,
   detail_at INTEGER,
+  metrics_enqueued_day TEXT,
+  refresh_enqueued_day TEXT,
   list_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -238,7 +241,7 @@ class Store {
   /** 旧版本数据库补列（新增字段时保持兼容） */
   migrate() {
     const want = {
-      series: { upcoming: 'INTEGER NOT NULL DEFAULT 0', cover: 'TEXT', like_d1: 'INTEGER', like_d7: 'INTEGER', heat_r7: 'REAL', reviews: 'TEXT', reviews_total: 'INTEGER' },
+      series: { upcoming: 'INTEGER NOT NULL DEFAULT 0', cover: 'TEXT', like_d1: 'INTEGER', like_d7: 'INTEGER', heat_r7: 'REAL', reviews: 'TEXT', reviews_total: 'INTEGER', metrics_enqueued_day: 'TEXT', refresh_enqueued_day: 'TEXT' },
       groups: {
         upcoming: 'INTEGER NOT NULL DEFAULT 0', like_d1: 'INTEGER', like_d7: 'INTEGER', heat_r7: 'REAL',
         heat_d7_count: 'INTEGER NOT NULL DEFAULT 0', fav_d7_count: 'INTEGER NOT NULL DEFAULT 0',
@@ -261,6 +264,7 @@ class Store {
     this.db.exec(`
       DROP INDEX IF EXISTS idx_queue_pick;
       CREATE INDEX IF NOT EXISTS idx_queue_order ON detail_queue(priority DESC, seq ASC);
+      CREATE INDEX IF NOT EXISTS idx_series_refresh ON series(offline, upcoming, refresh_enqueued_day, detail_at);
       CREATE INDEX IF NOT EXISTS idx_groups_ld1 ON groups(like_d1);
       CREATE INDEX IF NOT EXISTS idx_groups_ld7 ON groups(like_d7);
       CREATE INDEX IF NOT EXISTS idx_groups_rec ON groups(rec_score);
@@ -567,20 +571,113 @@ class Store {
     `).run({ id: String(id), day, heat: m.heat, favorites: m.favorites, likes: m.likes, rating: m.rating, rating_count: m.ratingCount, episodes: m.episodes });
   }
 
+  /**
+   * 当日快照缺收藏或点赞的活跃剧，从详情页补齐精确指标。
+   * 同一剧一天只由本扫描入队一次；后续失败交给 DetailWorker 退避，不因每分钟扫描重置重试次数。
+   */
+  enqueueDailyMetrics(day, priority, limit, now = Date.now()) {
+    if (limit <= 0) return 0;
+    return this.tx(() => {
+      const rows = this.prep(`
+        SELECT s.id FROM stats st
+        JOIN series s ON s.id = st.id
+        WHERE st.day = @day AND (st.favorites IS NULL OR st.likes IS NULL)
+          AND s.name <> '' AND s.detail_at IS NOT NULL AND s.offline = 0 AND s.upcoming = 0
+          AND COALESCE(s.metrics_enqueued_day, '') <> @day
+        ORDER BY st.heat DESC, s.updated_at DESC, s.id ASC
+        LIMIT @limit
+      `).all({ day, limit });
+      const mark = this.prep('UPDATE series SET metrics_enqueued_day = @day WHERE id = @id');
+      for (const row of rows) {
+        mark.run({ id: row.id, day });
+        this.enqueue(row.id, priority, 'metrics', now, { automatic: true });
+      }
+      return rows.length;
+    });
+  }
+
+  /**
+   * 主动扫描资料到期剧，不依赖它是否再次出现在榜单、分类或地图中。
+   * first_visible/id_time 是秒，detail_at 是毫秒；两个日期字段分别比较。
+   * 每日标记防止已耗尽重试的任务被下一分钟扫描重新入队。
+   */
+  enqueueDueDetails(day, priority, limit, now, { recentBorn, midBorn, recentBefore, midBefore, oldBefore }) {
+    if (limit <= 0) return 0;
+    return this.tx(() => {
+      const rows = this.prep(`
+        SELECT s.id FROM series s
+        WHERE s.name <> '' AND s.detail_at IS NOT NULL AND s.offline = 0 AND s.upcoming = 0
+          AND COALESCE(s.refresh_enqueued_day, '') <> @day
+          AND s.detail_at < CASE
+            WHEN COALESCE(NULLIF(s.first_visible, 0), s.id_time, 0) >= @recentBorn THEN @recentBefore
+            WHEN COALESCE(NULLIF(s.first_visible, 0), s.id_time, 0) >= @midBorn THEN @midBefore
+            ELSE @oldBefore
+          END
+        ORDER BY s.detail_at ASC, s.id ASC
+        LIMIT @limit
+      `).all({ day, recentBorn, midBorn, recentBefore, midBefore, oldBefore, limit });
+      const mark = this.prep('UPDATE series SET refresh_enqueued_day = @day WHERE id = @id');
+      for (const row of rows) {
+        mark.run({ id: row.id, day });
+        this.enqueue(row.id, priority, 'refresh', now, { automatic: true });
+      }
+      return rows.length;
+    });
+  }
+
+  /**
+   * 重算指定季的日增和精确七日增量，并刷新它们所属的合并系列。
+   * 详情补抓会单独写入当日 stats；不在这里重算，已有增量会保持旧值直到下一轮榜单/分类任务。
+   */
+  recomputeDeltasForIds(ids, day = bjDay(), now = Date.now()) {
+    if (!ids.length) return 0;
+    const rows = this.prep('SELECT id, heat, favorites, likes FROM stats WHERE day = @day AND id IN (SELECT value FROM json_each(@ids))').all({ day, ids: JSON.stringify(ids) });
+    const prev1 = this.prep('SELECT heat, favorites, likes FROM stats WHERE id = @id AND day < @day AND day >= @min ORDER BY day DESC LIMIT 1');
+    const prev7 = this.prep('SELECT heat, favorites, likes FROM stats WHERE id = @id AND day = @d7');
+    const update = this.prep(`UPDATE series SET heat_d1 = @hd1, fav_d1 = @fd1, like_d1 = @ld1,
+      heat_d7 = @heat_d7, fav_d7 = @fav_d7, like_d7 = @like_d7, heat_r7 = @heat_r7, delta_day = @day WHERE id = @id`);
+    const min = dayAdd(day, -3);
+    const d7 = dayAdd(day, -TREND_DAYS);
+    const diff = (a, b) => (a != null && b != null ? a - b : null);
+    const updated = [];
+    this.tx(() => {
+      for (const row of rows) {
+        const p1 = prev1.get({ id: row.id, day, min });
+        const p7 = prev7.get({ id: row.id, d7 });
+        update.run({
+          id: row.id, day,
+          hd1: diff(row.heat, p1?.heat), fd1: diff(row.favorites, p1?.favorites), ld1: diff(row.likes, p1?.likes),
+          ...computeSevenDayTrend(row, p7)
+        });
+        updated.push(row.id);
+      }
+      if (updated.length) this.recomputeGroupsForIds(updated, now, day);
+    });
+    return updated.length;
+  }
+
   // ---------------- 详情页抓取队列 ----------------
 
-  enqueue(id, priority, reason, now = Date.now()) {
+  /**
+   * automatic：定时扫描只提升尚可领取的任务，不打断在途租约或退避。
+   * 否则可能使同一剧被并发重复抓取，或绕过 worker 的失败退避。
+   */
+  enqueue(id, priority, reason, now = Date.now(), { automatic = false } = {}) {
     this.prep(`
       INSERT INTO detail_queue (id, priority, reason, added_at, attempts, next_try, seq)
       VALUES (@id, @priority, @reason, @now, 0, 0, @seq)
       ON CONFLICT(id) DO UPDATE SET
-        seq = CASE WHEN excluded.priority > detail_queue.priority THEN excluded.seq ELSE detail_queue.seq END,
-        reason = CASE WHEN excluded.priority > detail_queue.priority THEN excluded.reason ELSE detail_queue.reason END,
-        next_try = CASE WHEN excluded.priority >= 95 THEN 0
+        seq = CASE WHEN @automatic = 1 AND detail_queue.next_try > @now THEN detail_queue.seq
+                   WHEN excluded.priority > detail_queue.priority THEN excluded.seq ELSE detail_queue.seq END,
+        reason = CASE WHEN @automatic = 1 AND detail_queue.next_try > @now THEN detail_queue.reason
+                       WHEN excluded.priority > detail_queue.priority THEN excluded.reason ELSE detail_queue.reason END,
+        next_try = CASE WHEN @automatic = 1 THEN detail_queue.next_try
+                        WHEN excluded.priority >= 95 THEN 0
                         WHEN excluded.priority >= 85 AND excluded.priority > detail_queue.priority AND detail_queue.attempts < 3 THEN 0
                         ELSE detail_queue.next_try END,
-        priority = MAX(detail_queue.priority, excluded.priority)
-    `).run({ id: String(id), priority, reason, now, seq: -(idTimeSec(id) || 0) });
+        priority = CASE WHEN @automatic = 1 AND detail_queue.next_try > @now THEN detail_queue.priority
+                        ELSE MAX(detail_queue.priority, excluded.priority) END
+    `).run({ id: String(id), priority, reason, now, seq: -(idTimeSec(id) || 0), automatic: automatic ? 1 : 0 });
   }
 
   /**
@@ -597,7 +694,7 @@ class Store {
     });
   }
 
-  /** 取出一批待抓取编号，并“租用”10 分钟防止重复领取 */
+  /** 取出一批待抓取编号，并按 next_try 租用 10 分钟防止重复领取。 */
   leaseQueue(limit, now = Date.now(), minPriority = 0) {
     return this.tx(() => {
       const pending = this.prep(`

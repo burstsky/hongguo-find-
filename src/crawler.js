@@ -14,10 +14,10 @@
  * 全程不请求任何图片。
  */
 const { parseDetail, parseRank, parseCategory, parseSitemapIndex, parseSitemap, parseSearchResult } = require('./parse');
-const { bjDay, dayAdd, parseBoardDay, idTimeSec, sleep } = require('./util');
+const { bjDay, parseBoardDay, idTimeSec, sleep } = require('./util');
 const { baseKey, groupTitle, parseTitle } = require('./season');
 const { HttpError, isRetriable } = require('./http');
-const { TREND_DAYS, DELTA_VERSION, computeSevenDayTrend } = require('./trends');
+const { DELTA_VERSION } = require('./trends');
 
 const BOARDS = [
   { board: 'hot', name: '热播榜', metric: '热度', desc: '按红果内观看、互动等综合热度排序' },
@@ -29,7 +29,7 @@ const BOARDS = [
   { board: 'followed', name: '收藏榜', metric: '收藏', desc: '按累计收藏人数排序' }
 ];
 const CATEGORY_SLUGS = { comic: 'comic-drama', real: 'real-drama', ai: 'ai-drama' };
-const PRIO = { user: 2, job: 1, background: 0 };
+const PRIO = { user: 2, job: 1, metrics: 96, refresh: 25, background: 0 };
 
 const boardSlug = board => `${board}-drama`;
 const yieldLoop = () => new Promise(resolve => setImmediate(resolve));
@@ -134,10 +134,11 @@ class Crawler {
     store.tx(() => {
       const oldKey = store.groupKeyOfId(id);
       store.upsertFromDetail(detail, now);
-      store.addStats(bjDay(now), id, detail);
+      const day = bjDay(now);
+      store.addStats(day, id, detail);
+      store.recomputeDeltasForIds([id], day, now);
       const newKey = store.groupKeyOfId(id);
-      if (oldKey && oldKey !== newKey) store.recomputeGroup(oldKey, now);
-      store.recomputeGroup(newKey, now);
+      if (oldKey && oldKey !== newKey) store.recomputeGroup(oldKey, now, day);
       // 同系列的“相关作品”（前 6 部）加入待抓取，用于发现其它季；剧名相近的大概率是同系列的季，优先核实
       if (detail.groupId) {
         const known = store.prep('SELECT detail_at FROM series WHERE id = @id');
@@ -246,6 +247,21 @@ class Crawler {
   }
 
   // ------------------------------------------------------------------ 榜单
+
+  /** 仅筛选并入队，不访问官网；真实请求仍由 DetailWorker 按全局限速执行。 */
+  async crawlDetailRefresh({ onProgress = () => {} } = {}) {
+    const now = Date.now();
+    const day = bjDay(now);
+    const metricsQueued = this.store.enqueueDailyMetrics(day, PRIO.metrics, this.config.detailQueueBatch, now);
+    const { recent, mid, old } = this.config.refreshDays;
+    const nowSec = Math.floor(now / 1000);
+    const detailsQueued = this.store.enqueueDueDetails(day, PRIO.refresh, this.config.detailQueueBatch, now, {
+      recentBorn: nowSec - 30 * 86400, midBorn: nowSec - 180 * 86400,
+      recentBefore: now - recent * 86400e3, midBefore: now - mid * 86400e3, oldBefore: now - old * 86400e3
+    });
+    onProgress(`已排入 ${metricsQueued} 部补指标、${detailsQueued} 部更新资料`);
+    return { day, metricsQueued, detailsQueued };
+  }
 
   async crawlRanks({ onProgress = () => {} } = {}) {
     const store = this.store;
@@ -456,47 +472,26 @@ class Crawler {
 
   async computeDeltas(day = bjDay()) {
     const store = this.store;
-    const rows = store.prep('SELECT id, heat, favorites, likes FROM stats WHERE day = @day').all({ day });
-    const prev1 = store.prep('SELECT heat, favorites, likes FROM stats WHERE id = @id AND day < @day AND day >= @min ORDER BY day DESC LIMIT 1');
-    const prev7 = store.prep('SELECT heat, favorites, likes FROM stats WHERE id = @id AND day = @d7');
-    const update = store.prep(`UPDATE series SET heat_d1 = @hd1, fav_d1 = @fd1, like_d1 = @ld1,
-      heat_d7 = @heat_d7, fav_d7 = @fav_d7, like_d7 = @like_d7, heat_r7 = @heat_r7, delta_day = @day WHERE id = @id`);
-    const min = dayAdd(day, -3);
-    const d7 = dayAdd(day, -TREND_DAYS);
-    const diff = (a, b) => (a != null && b != null ? a - b : null);
-
+    const ids = store.prep('SELECT id FROM stats WHERE day = @day').all({ day }).map(r => r.id);
     // 先清掉不是今天的旧增量，避免把过期的“日增”算进合并结果
     const stale = store.prep('SELECT id FROM series WHERE delta_day IS NOT NULL AND delta_day <> @day').all({ day }).map(r => r.id);
     store.prep('UPDATE series SET heat_d1 = NULL, fav_d1 = NULL, like_d1 = NULL, heat_d7 = NULL, fav_d7 = NULL, like_d7 = NULL, heat_r7 = NULL, delta_day = NULL WHERE delta_day IS NOT NULL AND delta_day <> @day').run({ day });
 
-    for (let start = 0; start < rows.length; start += 2000) {
-      store.tx(() => {
-        for (const r of rows.slice(start, start + 2000)) {
-          const p1 = prev1.get({ id: r.id, day, min });
-          const p7 = prev7.get({ id: r.id, d7 });
-          update.run({
-            id: r.id,
-            day,
-            hd1: diff(r.heat, p1?.heat),
-            fd1: diff(r.favorites, p1?.favorites),
-            ld1: diff(r.likes, p1?.likes),
-            ...computeSevenDayTrend(r, p7)
-          });
-        }
-      });
+    const now = Date.now();
+    for (let start = 0; start < ids.length; start += 2000) {
+      store.recomputeDeltasForIds(ids.slice(start, start + 2000), day, now);
       await yieldLoop();
     }
-    const ids = [...new Set([...stale, ...rows.map(r => r.id)])];
-    for (let start = 0; start < ids.length; start += 1000) {
-      store.tx(() => store.recomputeGroupsForIds(ids.slice(start, start + 1000), Date.now(), day));
+    for (let start = 0; start < stale.length; start += 1000) {
+      store.tx(() => store.recomputeGroupsForIds(stale.slice(start, start + 1000), now, day));
       await yieldLoop();
     }
-    store.recomputeRecommendationScores(Date.now(), day);
+    store.recomputeRecommendationScores(now, day);
     store.tx(() => {
       store.setMeta('deltas:day', day);
       store.setMeta('deltas:version', DELTA_VERSION);
     });
-    return { day, series: rows.length };
+    return { day, series: ids.length };
   }
 
   async backfillDeltas() {

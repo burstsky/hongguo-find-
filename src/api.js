@@ -565,6 +565,8 @@ class Api {
         rankIntervalMinutes: this.config.rankIntervalMinutes,
         categoryIntervalMinutes: this.config.categoryIntervalMinutes,
         sitemapIntervalMinutes: this.config.sitemapIntervalMinutes,
+        detailIntervalMinutes: this.config.detailIntervalMinutes,
+        detailQueueBatch: this.config.detailQueueBatch,
         backfillEnabled: this.config.backfillEnabled,
         crawlEnabled: this.config.crawlEnabled
       },

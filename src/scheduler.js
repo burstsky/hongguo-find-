@@ -11,11 +11,13 @@
  */
 const { bjDay } = require('./util');
 
-const JOB_NAMES = { rank: '抓取榜单', category: '抓取分类列表', sitemap: '同步站点地图', deltas: '计算日增' };
+const JOB_NAMES = { rank: '抓取榜单', category: '抓取分类列表', sitemap: '同步站点地图', 'detail-refresh': '扫描详情刷新', deltas: '计算日增' };
+const LOCAL_JOBS = new Set(['deltas', 'detail-refresh']);
 const INTERVAL_JOBS = [
   { job: 'rank', configKey: 'rankIntervalMinutes' },
   { job: 'category', configKey: 'categoryIntervalMinutes' },
-  { job: 'sitemap', configKey: 'sitemapIntervalMinutes' }
+  { job: 'sitemap', configKey: 'sitemapIntervalMinutes' },
+  { job: 'detail-refresh', configKey: 'detailIntervalMinutes' }
 ];
 
 /** 上一轮完成后满指定间隔才再次执行；旧记录缺少完成时间时退回开始时间。 */
@@ -63,8 +65,9 @@ class Scheduler {
     const now = Date.now();
     // 记住当前稳定运行的速度，下次启动直接从这里开始
     if (this.http) this.store.setMeta('http:rate', this.http.rate.current);
-    if (this.http?.pausedUntil > now) return;
+    const paused = this.http?.pausedUntil > now;
     for (const { job, configKey } of INTERVAL_JOBS) {
+      if (paused && !LOCAL_JOBS.has(job)) continue;
       if (intervalJobDue(this.lastRun(job), this.config[configKey], now)) this.run(job);
     }
     // 暂停期间也能手动排队，即使本轮没有新增定时任务也要唤醒队列。
@@ -83,7 +86,7 @@ class Scheduler {
   async pump() {
     if (this.current || !this.queue.length) return;
     const startedAt = Date.now();
-    const index = this.http?.pausedUntil > startedAt ? this.queue.findIndex(q => q.job === 'deltas') : 0;
+    const index = this.http?.pausedUntil > startedAt ? this.queue.findIndex(q => LOCAL_JOBS.has(q.job)) : 0;
     if (index < 0) return;
     const [{ job, options }] = this.queue.splice(index, 1);
     this.current = { job, name: JOB_NAMES[job], startedAt, progress: '' };
@@ -92,11 +95,12 @@ class Scheduler {
     let error = null;
     let paused = false;
     try {
-      if (job !== 'deltas') {
+      if (!LOCAL_JOBS.has(job)) {
         onProgress('检测直连与全部代理并按时延排序…');
         await this.beforeJob(job, onProgress);
       }
-      if (job === 'rank') result = await this.crawler.crawlRanks({ onProgress });
+      if (job === 'detail-refresh') result = await this.crawler.crawlDetailRefresh({ onProgress });
+      else if (job === 'rank') result = await this.crawler.crawlRanks({ onProgress });
       else if (job === 'category') result = await this.crawler.crawlCategories({ ...options, onProgress });
       else if (job === 'sitemap') result = await this.crawler.syncSitemap({ onProgress });
       else if (job === 'deltas') result = await this.crawler.computeDeltas();
